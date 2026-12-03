@@ -7,11 +7,10 @@ import {
 } from 'lucide-react'
 import { addMonths, money, monthTitle, sameMonth, startOfMonth } from '../lib/money'
 import { monthTotals, sortCommitments } from '../lib/groups'
-import { isIncomeKind } from '../lib/types'
 import { useData } from '../data/data'
 import { useAuth } from '../data/auth'
 import { useSheets } from '../components/sheets'
-import { CommitmentRow, MovementRow, PayButton } from '../components/rows'
+import { CommitmentRow, MovementRow } from '../components/rows'
 import { AnimatedMoney, CategoryIcon, Empty, ListSkeleton, Progress, Skeleton } from '../components/ui'
 import { PageHead } from '../components/Shell'
 
@@ -102,14 +101,12 @@ export function HomePage() {
           <Preview title="Por pagar" total={t.toPayTotal} to="/compromisos/lista/por-pagar" count={toPay.length} loading={loading}
             empty={isCurrent ? 'Nada pendiente este mes' : 'Nada pendiente ese mes'}>
             {toPay.slice(0, PREVIEW).map((c) => (
-              <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })}
-                action={<PayButton income={false} onClick={() => sheets.pay(c)} />} />
+              <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })} />
             ))}
           </Preview>
           <Preview title="Por cobrar" total={t.toCollectTotal} to="/compromisos/lista/por-cobrar" count={toCollect.length} loading={loading} empty="Nadie te debe este mes">
             {toCollect.slice(0, PREVIEW).map((c) => (
-              <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })}
-                action={<PayButton income={isIncomeKind(c.kind)} onClick={() => sheets.pay(c)} />} />
+              <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })} />
             ))}
           </Preview>
         </div>

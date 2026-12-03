@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Clock, Link2, PlusCircle, Trash2 } from 'lucide-react'
 import type { Commitment, CommitmentKind, Movement } from '../lib/types'
 import { commitmentKindLabel, isDebtKind, isIncomeKind, personPrompt } from '../lib/types'
-import { emptyOps, historyMovement, newCommitment, removePayment, syncReimbursement, type Ops } from '../lib/finance'
+import { deleteCommitmentOps, emptyOps, historyMovement, newCommitment, removePayment, syncReimbursement, type Ops } from '../lib/finance'
 import { addMonths, dateInMonth, fromInputDate, money, round, shortDate, startOfMonth, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
 import { useSheets } from '../components/sheets'
@@ -125,18 +125,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   async function remove() {
     if (!current || !confirm(`¿Eliminar "${current.name}"? Sus pagos dejarán de estar vinculados.`)) return
     setSaving(true)
-    const ops = emptyOps()
-    for (const p of ledger.payments(current)) {
-      const r = removePayment(p.movement, current.id)
-      ops.set.push(...r.set)
-      ops.del.push(...r.del)
-    }
-    const pair = ledger.paired(current)
-    if (pair && !isIncomeKind(current.kind)) {
-      if (ledger.payments(pair).length === 0) ops.del.push({ col: 'commitments', id: pair.id })
-      else ops.set.push({ col: 'commitments', item: { ...pair, pairId: '' } })
-    }
-    ops.del.push({ col: 'commitments', id: current.id })
+    const ops = deleteCommitmentOps(ledger, current)
     await commit(ops)
     toast('Compromiso eliminado')
     onClose()

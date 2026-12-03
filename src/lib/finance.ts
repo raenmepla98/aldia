@@ -210,10 +210,33 @@ export class Ledger {
     return candidates.length === 1 ? candidates[0] : undefined
   }
 
-  /** El "Me deben" vinculado a un compromiso que paga otra persona. */
+  /**
+   * El "Me deben" vinculado a un compromiso que paga otra persona (o al revés).
+   * Algunos datos del iPhone no traen el vínculo: se reconoce por el mismo nombre y la persona que paga.
+   */
   paired(c: Commitment) {
-    if (!c.pairId) return undefined
-    return this.commitments.find((x) => x.pairId === c.pairId && x.id !== c.id)
+    const linked = c.pairId ? this.commitments.find((x) => x.pairId === c.pairId && x.id !== c.id) : undefined
+    return linked ?? this.implicitPair(c)
+  }
+
+  private implicitPairs?: Map<string, Commitment>
+  private implicitPair(c: Commitment) {
+    if (!this.implicitPairs) {
+      const map = new Map<string, Commitment>()
+      const hasPartner = (x: Commitment) => !!x.pairId && this.commitments.some((y) => y.id !== x.id && y.pairId === x.pairId)
+      const payers = this.commitments.filter((x) => !isIncomeKind(x.kind) && x.reimbursedBy && !hasPartner(x))
+      const owed = this.commitments.filter((x) => isIncomeKind(x.kind) && !hasPartner(x))
+      for (const p of payers) {
+        const same = owed.filter((o) => !map.has(o.id) && compact(o.name) === compact(p.name))
+        const match = same.find((o) => compact(o.person) === compact(p.reimbursedBy)) ?? (same.length === 1 ? same[0] : undefined)
+        if (match) {
+          map.set(p.id, match)
+          map.set(match.id, p)
+        }
+      }
+      this.implicitPairs = map
+    }
+    return this.implicitPairs.get(c.id)
   }
 
   // MARK: Movimientos
@@ -347,6 +370,23 @@ export function syncReimbursement(ledger: Ledger, c: Commitment, ops: Ops): Comm
   }
   ops.set.push({ col: 'commitments', item: r })
   return updated
+}
+
+/** Elimina un compromiso: sus pagos quedan como movimientos sueltos y el "Me deben" vinculado sin pagos se borra. */
+export function deleteCommitmentOps(ledger: Ledger, c: Commitment): Ops {
+  const ops = emptyOps()
+  for (const p of ledger.payments(c)) {
+    const r = removePayment(p.movement, c.id)
+    ops.set.push(...r.set)
+    ops.del.push(...r.del)
+  }
+  const pair = ledger.paired(c)
+  if (pair && pair.pairId && pair.pairId === c.pairId && !isIncomeKind(c.kind)) {
+    if (ledger.payments(pair).length === 0) ops.del.push({ col: 'commitments', id: pair.id })
+    else ops.set.push({ col: 'commitments', item: { ...pair, pairId: '' } })
+  }
+  ops.del.push({ col: 'commitments', id: c.id })
+  return ops
 }
 
 /** La persona que paga este compromiso ya te devolvió el valor. */

@@ -9,7 +9,7 @@ import { commitmentGroups, monthTotals, sortCommitments, type CommitmentGroup } 
 import { money, startOfMonth } from '../lib/money'
 import { useData } from '../data/data'
 import { useSheets } from '../components/sheets'
-import { CommitmentRow, PayButton } from '../components/rows'
+import { CommitmentRow } from '../components/rows'
 import { AnimatedMoney, Empty, ListSkeleton, Segmented, Skeleton, ToggleRow } from '../components/ui'
 import { PageHead } from '../components/Shell'
 
@@ -77,8 +77,7 @@ function GroupCard({ g, ledger, month }: { g: CommitmentGroup; ledger: Ledger; m
       <div className="card list">
         <AnimatePresence initial={false}>
           {items.slice(0, PREVIEW).map((c) => (
-            <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })}
-              action={ledger.isOpen(c) ? <PayButton income={isIncomeKind(c.kind)} onClick={() => sheets.pay(c)} /> : undefined} />
+            <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })} />
           ))}
         </AnimatePresence>
         <Link className="see-all" to={`/compromisos/lista/${g.key}`}>
@@ -109,11 +108,12 @@ export function CommitmentListPage() {
   const [mode, setMode] = useState<TotalMode>('monthly')
   const month = startOfMonth(Date.now())
 
+  const query = key === 'por-pagar' || key === 'por-cobrar'
   let title = ''
   let items: Commitment[] = []
-  if (key === 'por-pagar' || key === 'por-cobrar') {
+  if (query) {
     const t = monthTotals(ledger, month)
-    title = key === 'por-pagar' ? 'Por pagar este mes' : 'Por cobrar este mes'
+    title = key === 'por-pagar' ? 'Por pagar' : 'Por cobrar'
     items = key === 'por-pagar' ? t.toPay : t.toCollect
   } else {
     const g = commitmentGroups(ledger).find((x) => x.key === key)
@@ -122,30 +122,38 @@ export function CommitmentListPage() {
   }
   items = sortCommitments(ledger, items, month)
   const total = mode === 'monthly' ? monthlySum(ledger, items) : remainingSum(ledger, items)
+  const monthName = new Date(month).toLocaleDateString('es-CO', { month: 'long', year: 'numeric' })
+  const count = `${items.length} ${items.length === 1 ? 'compromiso' : 'compromisos'}`
 
   return (
     <>
-      <PageHead title={title} subtitle={`${items.length} ${items.length === 1 ? 'compromiso' : 'compromisos'}`}>
+      <PageHead title={title} subtitle={query ? `Pendiente en ${monthName}` : count}>
         <button className="btn" onClick={() => navigate(-1)}><ArrowLeft /> Volver</button>
         {key.startsWith('card-') && (
           <button className="btn primary" onClick={() => sheets.openCommitment({ preset: { kind: 'installments', creditAccountId: key.slice(5) } })}><Plus /> Compra con esta tarjeta</button>
         )}
       </PageHead>
-      <div className="card" style={{ padding: '1rem', marginBottom: '1rem', display: 'grid', gap: '.8rem' }}>
-        <Segmented layoutId="total-mode" value={mode} onChange={setMode}
-          options={[{ value: 'monthly', label: 'Al mes' }, { value: 'remaining', label: 'Lo que falta' }]} />
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-          <span style={{ color: 'var(--muted)', fontSize: '.88rem' }}>{mode === 'monthly' ? 'Total al mes (solo lo abierto)' : 'Total que falta'}</span>
-          <strong style={{ fontSize: '1.4rem' }}><AnimatedMoney value={total} /></strong>
+      {query ? (
+        <div className="card" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem' }}>
+          <span style={{ color: 'var(--muted)', fontSize: '.88rem' }}>{count} {key === 'por-pagar' ? 'por pagar' : 'por cobrar'}</span>
+          <strong style={{ fontSize: '1.4rem' }}><AnimatedMoney value={monthlySum(ledger, items)} /></strong>
         </div>
-      </div>
+      ) : (
+        <div className="card" style={{ padding: '1rem', marginBottom: '1rem', display: 'grid', gap: '.8rem' }}>
+          <Segmented layoutId="total-mode" value={mode} onChange={setMode}
+            options={[{ value: 'monthly', label: 'Al mes' }, { value: 'remaining', label: 'Lo que falta' }]} />
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+            <span style={{ color: 'var(--muted)', fontSize: '.88rem' }}>{mode === 'monthly' ? 'Total al mes (solo lo abierto)' : 'Total que falta'}</span>
+            <strong style={{ fontSize: '1.4rem' }}><AnimatedMoney value={total} /></strong>
+          </div>
+        </div>
+      )}
       {loading ? <ListSkeleton rows={5} /> : (
         <div className="card list">
-          {items.length === 0 ? <Empty icon={CalendarClock} title="Nada por aquí" /> : (
+          {items.length === 0 ? <Empty icon={CalendarClock} title={query ? 'Todo al día este mes' : 'Nada por aquí'} /> : (
             <AnimatePresence initial={false}>
               {items.map((c) => (
-                <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })}
-                  action={ledger.isOpen(c) ? <PayButton income={isIncomeKind(c.kind)} onClick={() => sheets.pay(c)} /> : undefined} />
+                <CommitmentRow key={c.id} c={c} ledger={ledger} month={month} onClick={() => sheets.openCommitment({ commitment: c })} />
               ))}
             </AnimatePresence>
           )}
