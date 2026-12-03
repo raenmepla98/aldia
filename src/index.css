@@ -780,3 +780,7 @@ input[type='date'].control {
 }
 input[type='date'].control::-webkit-date-and-time-value { margin: 0; text-align: left; }
 input[type='date'].control::-webkit-datetime-edit { padding: 0; }
+
+/* Logo con la imagen del ícono de la app */
+.logo-mark { overflow: hidden; background: #0b1324; }
+.logo-mark img { display: block; width: 100%; height: 100%; object-fit: cover; }

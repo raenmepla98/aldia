@@ -11,20 +11,11 @@ import { formatDigits, money } from '../lib/money'
 
 // MARK: Marca
 
+/** Logo de AlDía: el mismo ícono de la pantalla de inicio del celular. */
 export function LogoMark({ size }: { size?: number }) {
   return (
     <div className="logo-mark" style={size ? { width: size, height: size } : undefined} aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none" strokeLinecap="round" strokeLinejoin="round">
-        <defs>
-          <linearGradient id="lg" x1="0" y1="1" x2="1" y2="0">
-            <stop offset="0" stopColor="#22c55e" />
-            <stop offset="1" stopColor="#2dd4bf" />
-          </linearGradient>
-        </defs>
-        <path d="M20.5 9.5c-1-1.3-2.7-2-4.6-2-2.8 0-4.6 1.5-4.6 3.5 0 4.6 9.6 2.5 9.6 7.6 0 2.2-2 3.9-5 3.9-2.2 0-4-.8-5.1-2.3" stroke="url(#lg)" strokeWidth="2.6" />
-        <path d="M16 4.5v3M16 22.5v3" stroke="url(#lg)" strokeWidth="2.6" />
-        <path d="M6 25 25.5 7.5M19.5 7h6.3v6.3" stroke="#5eead4" strokeWidth="2.2" />
-      </svg>
+      <img src="/icon-192.png" alt="" width={192} height={192} draggable={false} />
     </div>
   )
 }
