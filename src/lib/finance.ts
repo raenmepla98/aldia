@@ -160,11 +160,27 @@ export class Ledger {
    * Meses con pago, igual que en la app de iPhone: cada pago cuenta para la fecha de pago más
    * cercana (la del mes anterior, la del mismo mes o la del siguiente). Si Tatiana paga el 30/nov
    * lo del día 10, cubre diciembre; si paga tarde el 12/dic, también cubre diciembre.
+   * Si ese mes ya estaba pagado, el pago cubre el mes anterior si quedó pendiente o, si no, es un
+   * adelanto y cubre el siguiente mes sin pagar.
    */
   coveredMonths(c: Commitment): number[] {
     const cached = this.coveredCache.get(c.id)
     if (cached) return cached
-    const result = [...new Set((this.paymentsMap.get(c.id) ?? []).map((p) => coveredMonth(c.dueDay, p.movement.date)))]
+    const covered = new Set<number>()
+    const payments = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
+    for (const p of payments) {
+      let month = coveredMonth(c.dueDay, p.movement.date)
+      if (covered.has(month)) {
+        // Dos pagos para el mismo mes: si el anterior quedó sin pagar (y es reciente), es un pago atrasado;
+        // si no, es un adelanto.
+        const prev = addMonths(month, -1)
+        const recent = prev >= addMonths(startOfMonth(p.movement.date), -1) && prev >= startOfMonth(c.startDate)
+        if (recent && !covered.has(prev)) month = prev
+        else while (covered.has(month)) month = addMonths(month, 1)
+      }
+      covered.add(month)
+    }
+    const result = [...covered]
     this.coveredCache.set(c.id, result)
     return result
   }

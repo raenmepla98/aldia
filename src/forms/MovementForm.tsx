@@ -82,7 +82,14 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
   const isCreditPurchase = kind === 'expense' && !!account && ledger.isCredit(account) && !base?.financedCommitmentId
   const cardDifference = (cardPaidValue ?? 0) - allocationTotal
   const cardResolved = !isCardPayment || !(cardPaidValue && cardPaidValue > 0) || cardDifference === 0 || (cardDifference > 0 && extraIsCharges)
-  const canSave = total > 0 && drafts.every((d) => (d.amount ?? 0) > 0) && cardResolved &&
+  // No se puede sacar de una cuenta más de lo que tiene (las tarjetas y créditos no aplican; "Sin cuenta" tampoco).
+  const ownPrevious = base && !isHistory && base.accountId === account?.id && base.kind !== 'income' ? base.amount + base.gmf : 0
+  const available = account && !ledger.isCredit(account) && kind !== 'income' && !isHistory ? ledger.balance(account) + ownPrevious : null
+  const needed = total + (applyGmf && gmfApplies(kind, account) ? gmfValue : 0)
+  // Al editar sin subir el valor ni cambiar de cuenta no se bloquea (el saldo pudo quedar así por datos anteriores).
+  const grows = !base || base.accountId !== account?.id || needed > ownPrevious
+  const overdrawn = available !== null && total > 0 && grows && needed > available
+  const canSave = total > 0 && drafts.every((d) => (d.amount ?? 0) > 0) && cardResolved && !overdrawn &&
     !(accountChoice === 'other' && kind !== 'income' && !paidBy.trim())
 
   const categories = ledger.categories.filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'))
@@ -361,6 +368,11 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
                   {ledger.accounts.filter((a) => a.id !== account?.id).map((a) => <option key={a.id} value={a.id}>{ledger.displayName(a)}</option>)}
                 </select>
               </label>
+            )}
+            {overdrawn && (
+              <div className="callout error" role="alert">
+                <AlertTriangle /> {ledger.displayName(account!)} solo tiene {money(available!)}. Elige otra cuenta o "Sin cuenta" (por ejemplo, si fue un cruce y no salió de tus cuentas).
+              </div>
             )}
             {gmfApplies(kind, account) && (
               <ToggleRow label="Cobrar 4x1000" hint={gmfValue > 0 ? money(gmfValue) : 'Dentro del tope exento'} on={applyGmf} onChange={setApplyGmf} />
