@@ -1,0 +1,393 @@
+import type { Account, Category, Commitment, Data, Movement, MovementKind } from './types'
+import { isCreditType, isIncomeKind } from './types'
+import { addMonths, compact, round, sameMonth, startOfMonth, daysInMonth, uid } from './money'
+import { parseMessage } from './parser'
+
+export interface Payment {
+  amount: number
+  movement: Movement
+}
+
+/** Índices y cálculos sobre los datos del usuario (equivalente a los modelos de la app de iPhone). */
+export class Ledger {
+  readonly accounts: Account[]
+  readonly categories: Category[]
+  readonly movements: Movement[]
+  readonly commitments: Commitment[]
+  private accountMap = new Map<string, Account>()
+  private categoryMap = new Map<string, Category>()
+  private commitmentMap = new Map<string, Commitment>()
+  private paymentsMap = new Map<string, Payment[]>()
+  private byAccount = new Map<string, Movement[]>()
+  private incoming = new Map<string, Movement[]>()
+  private financedBy = new Map<string, Commitment[]>()
+
+  constructor(data: Data) {
+    this.accounts = [...data.accounts].sort((a, b) => a.createdAt - b.createdAt)
+    this.categories = [...data.categories].sort((a, b) => a.sortOrder - b.sortOrder)
+    this.movements = [...data.movements].sort((a, b) => b.date - a.date)
+    this.commitments = [...data.commitments].sort((a, b) => a.name.localeCompare(b.name, 'es'))
+    for (const a of this.accounts) this.accountMap.set(a.id, a)
+    for (const c of this.categories) this.categoryMap.set(c.id, c)
+    for (const c of this.commitments) {
+      this.commitmentMap.set(c.id, c)
+      if (c.creditAccountId) push(this.financedBy, c.creditAccountId, c)
+    }
+    for (const m of this.movements) {
+      if (m.accountId) push(this.byAccount, m.accountId, m)
+      if (m.destinationAccountId) push(this.incoming, m.destinationAccountId, m)
+      for (const a of m.allocations) push(this.paymentsMap, a.commitmentId, { amount: a.amount, movement: m })
+    }
+  }
+
+  account = (id: string | null | undefined) => (id ? this.accountMap.get(id) : undefined)
+  category = (id: string | null | undefined) => (id ? this.categoryMap.get(id) : undefined)
+  commitment = (id: string | null | undefined) => (id ? this.commitmentMap.get(id) : undefined)
+
+  get creditCards() {
+    return this.accounts.filter((a) => isCreditType(a.type))
+  }
+
+  // MARK: Cuentas
+
+  balance(a: Account): number {
+    let total = a.initialBalance
+    // Los pagos anteriores (historial) nunca mueven el saldo de una cuenta.
+    for (const m of this.byAccount.get(a.id) ?? []) {
+      if (m.source === 'history') continue
+      total += m.kind === 'income' ? m.amount : -(m.amount + m.gmf)
+    }
+    for (const m of this.incoming.get(a.id) ?? []) {
+      if (m.source === 'history') continue
+      if (m.kind === 'payment') {
+        // Pago de la tarjeta: las cuotas registradas liberan cupo abajo; aquí suma el resto (intereses, otros cargos).
+        const covered = m.allocations
+          .filter((x) => this.commitment(x.commitmentId)?.creditAccountId === a.id)
+          .reduce((s, x) => s + x.amount, 0)
+        total += Math.max(0, m.amount - covered)
+      } else {
+        total += m.amount
+      }
+    }
+    // Las cuotas pagadas de compras hechas con esta tarjeta liberan cupo.
+    for (const c of this.financedBy.get(a.id) ?? []) {
+      for (const p of this.payments(c)) {
+        if (p.movement.source === 'history' || p.movement.date < a.createdAt || p.movement.accountId === a.id) continue
+        total += p.amount
+      }
+    }
+    return round(total, 2)
+  }
+
+  isCredit = (a: Account) => isCreditType(a.type)
+  debt = (a: Account) => (this.isCredit(a) ? Math.max(0, -this.balance(a)) : 0)
+  available = (a: Account) => Math.max(0, a.creditLimit - this.debt(a))
+
+  gmfPaid(a: Account, month: number) {
+    return (this.byAccount.get(a.id) ?? []).filter((m) => sameMonth(m.date, month)).reduce((s, m) => s + m.gmf, 0)
+  }
+
+  displayName(a: Account | undefined) {
+    if (!a) return ''
+    const n = compact(a.name)
+    const b = compact(a.bank)
+    return !b || n.includes(b) ? a.name : `${a.name} · ${a.bank}`
+  }
+
+  // MARK: Compromisos
+
+  payments(c: Commitment): Payment[] {
+    return [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => b.movement.date - a.movement.date)
+  }
+
+  paidInstallments = (c: Commitment) => (this.paymentsMap.get(c.id) ?? []).length
+  remainingInstallments = (c: Commitment) =>
+    c.totalInstallments > 0 ? Math.max(0, c.totalInstallments - this.paidInstallments(c)) : null
+  paidAmount = (c: Commitment) => (this.paymentsMap.get(c.id) ?? []).reduce((s, p) => s + p.amount, 0)
+
+  /** Cuota estimada cuando solo se conoce el total: total ÷ cuotas. */
+  estimatedInstallment(c: Commitment): number | null {
+    if (c.amount !== 0 || c.totalAmount <= 0 || c.totalInstallments <= 0) return null
+    return round(c.totalAmount / c.totalInstallments)
+  }
+
+  remainingAmount(c: Commitment): number | null {
+    const r = this.remainingInstallments(c)
+    if (r !== null) {
+      if (r === 0) return 0
+      if (c.amount > 0) return c.amount * r
+      if (c.totalAmount > 0) return Math.max(0, c.totalAmount - this.paidAmount(c))
+      return null
+    }
+    if (c.totalAmount > 0) return Math.max(0, c.totalAmount - this.paidAmount(c))
+    return null
+  }
+
+  /** Valor que se propone al registrar un pago. */
+  suggestedAmount(c: Commitment): number {
+    if (c.amount > 0) return c.amount
+    return this.estimatedInstallment(c) ?? this.remainingAmount(c) ?? 0
+  }
+
+  isFinished(c: Commitment): boolean {
+    const r = this.remainingInstallments(c)
+    if (r !== null) return r === 0
+    if (c.totalAmount > 0) return this.paidAmount(c) >= c.totalAmount
+    return false
+  }
+
+  progress(c: Commitment): number | null {
+    if (c.totalInstallments > 0) return Math.min(1, this.paidInstallments(c) / c.totalInstallments)
+    if (c.totalAmount > 0) return Math.min(1, this.paidAmount(c) / c.totalAmount)
+    return null
+  }
+
+  progressText = (c: Commitment) =>
+    c.totalInstallments > 0 ? `${this.paidInstallments(c)} de ${c.totalInstallments}` : null
+
+  /** Un pago cuenta para la fecha de pago más cercana (pagar el 30/nov lo del día 10 cubre diciembre). */
+  coveredMonth(c: Commitment, date: number): number {
+    if (c.dueDay <= 0) return startOfMonth(date)
+    const due = (offset: number) => {
+      const start = addMonths(startOfMonth(date), offset)
+      const d = new Date(start)
+      d.setDate(Math.min(c.dueDay, daysInMonth(start)))
+      return d.getTime()
+    }
+    const nearest = [-1, 0, 1].map(due).sort((a, b) => Math.abs(a - date) - Math.abs(b - date))[0]
+    return startOfMonth(nearest)
+  }
+
+  isPaid(c: Commitment, month: number) {
+    return (this.paymentsMap.get(c.id) ?? []).some((p) => sameMonth(this.coveredMonth(c, p.movement.date), month))
+  }
+
+  isOpen = (c: Commitment) => c.isActive && !this.isFinished(c)
+  /** Se paga o cobra cada mes (cuota, valor mensual o día de pago). */
+  isMonthly = (c: Commitment) => c.amount > 0 || c.totalInstallments > 0 || c.dueDay > 0
+  monthlyAmount = (c: Commitment) => this.suggestedAmount(c)
+  outstanding = (c: Commitment) => this.remainingAmount(c) ?? this.suggestedAmount(c)
+
+  /** Tarjeta con que se compró; si no se indicó, se deduce por "Se paga desde" o por la entidad. */
+  card(c: Commitment): Account | undefined {
+    if (c.creditAccountId) return this.account(c.creditAccountId)
+    if (c.kind !== 'installments') return undefined
+    const acc = this.account(c.accountId)
+    if (acc && this.isCredit(acc)) return acc
+    const who = compact(c.person)
+    if (!who) return undefined
+    const candidates = this.creditCards.filter((a) => {
+      const b = compact(a.bank)
+      return (b && b === who) || compact(a.name).includes(who)
+    })
+    return candidates.length === 1 ? candidates[0] : undefined
+  }
+
+  /** El "Me deben" vinculado a un compromiso que paga otra persona. */
+  paired(c: Commitment) {
+    if (!c.pairId) return undefined
+    return this.commitments.find((x) => x.pairId === c.pairId && x.id !== c.id)
+  }
+
+  // MARK: Movimientos
+
+  isFinanced = (m: Movement) => !!m.financedCommitmentId
+
+  title(m: Movement): string {
+    if (m.note) return m.note
+    const names = m.allocations.map((a) => this.commitment(a.commitmentId)?.name).filter(Boolean)
+    if (names.length) return names.join(', ')
+    if (m.merchant) return m.merchant
+    return this.category(m.categoryId)?.name ?? kindLabel(m.kind)
+  }
+
+  categoryOf(m: Movement) {
+    return this.category(m.categoryId) ?? this.category(this.commitment(m.allocations[0]?.commitmentId)?.categoryId)
+  }
+}
+
+function push<T>(map: Map<string, T[]>, key: string, value: T) {
+  const list = map.get(key)
+  if (list) list.push(value)
+  else map.set(key, [value])
+}
+
+const kindLabel = (k: MovementKind) =>
+  ({ expense: 'Gasto', income: 'Ingreso', payment: 'Pago', transfer: 'Transferencia' })[k]
+
+// MARK: 4x1000
+
+export const GMF_RATE = 4 / 1000
+
+export const gmfApplies = (kind: MovementKind, account?: Account) =>
+  !!account && kind !== 'income' && account.gmfMode !== 'never'
+
+export function computeGmf(
+  ledger: Ledger, amount: number, kind: MovementKind, account: Account | undefined, date: number, excludingId?: string,
+): number {
+  if (!gmfApplies(kind, account) || !account || amount <= 0) return 0
+  if (account.gmfMode === 'always') return round(amount * GMF_RATE)
+  // Exenta hasta un tope: solo se cobra lo que pase del tope en el mes.
+  const previous = ledger.movements
+    .filter((m) => m.accountId === account.id && m.id !== excludingId && m.kind !== 'income' && sameMonth(m.date, date))
+    .reduce((s, m) => s + m.amount, 0)
+  const limit = account.gmfExemptLimit
+  const before = Math.max(0, previous - limit)
+  const after = Math.max(0, previous + amount - limit)
+  return round((after - before) * GMF_RATE)
+}
+
+// MARK: Creación de registros
+
+export function newMovement(kind: MovementKind, amount: number, date = Date.now()): Movement {
+  return {
+    id: uid(), date, amount, gmf: 0, kind, note: '', merchant: '', source: 'manual', rawText: '',
+    needsReview: false, createdAt: Date.now(), paidBy: '', financedCommitmentId: null, accountId: null,
+    destinationAccountId: null, categoryId: null, allocations: [],
+  }
+}
+
+export function newCommitment(partial: Partial<Commitment> = {}): Commitment {
+  return {
+    id: uid(), name: '', kind: 'fixed', person: '', amount: 0, totalInstallments: 0, totalAmount: 0, dueDay: 0,
+    startDate: Date.now(), isActive: true, notes: '', accountId: null, categoryId: null, creditAccountId: null,
+    reimbursedBy: '', pairId: '', ...partial,
+  }
+}
+
+export function newAccount(partial: Partial<Account> = {}): Account {
+  return {
+    id: uid(), name: '', bank: '', type: 'savings', lastDigits: '', initialBalance: 0, gmfMode: 'never',
+    gmfExemptLimit: 0, creditLimit: 0, createdAt: Date.now(), ...partial,
+  }
+}
+
+/** Pago hecho antes de usar la app: no afecta saldos. */
+export function historyMovement(c: Commitment, amount: number, date: number): Movement {
+  const m = newMovement(isIncomeKind(c.kind) ? 'income' : 'payment', amount, date)
+  m.source = 'history'
+  m.allocations = [{ commitmentId: c.id, amount }]
+  return m
+}
+
+// MARK: Operaciones (lotes de escritura)
+
+export interface Ops {
+  set: { col: keyof Data; item: Account | Category | Movement | Commitment }[]
+  del: { col: keyof Data; id: string }[]
+}
+
+export const emptyOps = (): Ops => ({ set: [], del: [] })
+
+/** Quita un pago de un compromiso; si era historial y no cubre nada más, borra el movimiento. */
+export function removePayment(m: Movement, commitmentId: string): Ops {
+  const ops = emptyOps()
+  const others = m.allocations.filter((a) => a.commitmentId !== commitmentId)
+  if (others.length === 0) {
+    ops.del.push({ col: 'movements', id: m.id })
+  } else {
+    const amount = others.reduce((s, a) => s + a.amount, 0)
+    ops.set.push({ col: 'movements', item: { ...m, allocations: others, amount } })
+  }
+  return ops
+}
+
+/** Crea o actualiza el "Me deben" vinculado según `reimbursedBy`. Devuelve el compromiso actualizado. */
+export function syncReimbursement(ledger: Ledger, c: Commitment, ops: Ops): Commitment {
+  // El "Me deben" vinculado no manda: se actualiza desde su compromiso.
+  if (isIncomeKind(c.kind) && c.pairId) return c
+  const existing = ledger.paired(c)
+  if (!c.reimbursedBy || isIncomeKind(c.kind)) {
+    if (existing) {
+      if (ledger.payments(existing).length === 0) ops.del.push({ col: 'commitments', id: existing.id })
+      else ops.set.push({ col: 'commitments', item: { ...existing, pairId: '' } })
+    }
+    return { ...c, pairId: '' }
+  }
+  const updated = { ...c, pairId: c.pairId || uid() }
+  const r: Commitment = {
+    ...(existing ?? newCommitment({ kind: 'owedToMe' })),
+    pairId: updated.pairId,
+    name: c.name,
+    person: c.reimbursedBy,
+    amount: c.amount,
+    totalInstallments: c.totalInstallments,
+    totalAmount: c.totalAmount,
+    dueDay: c.dueDay,
+    startDate: c.startDate,
+    isActive: c.isActive,
+    categoryId: null,
+  }
+  ops.set.push({ col: 'commitments', item: r })
+  return updated
+}
+
+/** La persona que paga este compromiso ya te devolvió el valor. */
+export function reimbursementMovement(ledger: Ledger, c: Commitment, amount: number, date: number, accountId: string | null) {
+  const r = ledger.paired(c)
+  if (!r) return null
+  const m = newMovement('income', amount, date)
+  m.note = `${r.person} · ${c.name}`
+  m.accountId = accountId
+  m.allocations = [{ commitmentId: r.id, amount }]
+  return m
+}
+
+// MARK: Mensajes del banco
+
+export function matchAccount(accounts: Account[], lastDigits: string | null, bank: string | null, text = '') {
+  if (lastDigits) {
+    const byDigits = accounts.find((a) => a.lastDigits && (a.lastDigits.endsWith(lastDigits) || lastDigits.endsWith(a.lastDigits)))
+    if (byDigits) return byDigits
+  }
+  if (!bank) return undefined
+  const key = compact(bank)
+  const matches = accounts.filter((a) => {
+    const b = compact(a.bank)
+    return compact(a.name).includes(key) || (b && (b.includes(key) || key.includes(b)))
+  })
+  if (matches.length <= 1) return matches[0]
+  // Varias cuentas del mismo banco: si no habla de tarjeta o crédito, es la cuenta de ahorros / billetera.
+  const t = compact(text)
+  const wantsCredit = ['tarjeta', 'credito', 'tc*'].some((w) => t.includes(w))
+  const byType = matches.filter((a) => isCreditType(a.type) === wantsCredit)
+  if (byType.length === 1) return byType[0]
+  const pool = byType.length ? byType : matches
+  return pool.find((a) => compact(a.name) === key) ?? (pool.length === 1 ? pool[0] : undefined)
+}
+
+/** Si el monto coincide con una cuota pendiente (o el ingreso es de alguien que te debe), lo vincula. */
+export function suggestedCommitment(ledger: Ledger, amount: number, kind: MovementKind, merchant: string) {
+  const now = Date.now()
+  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && isIncomeKind(c.kind) === (kind === 'income'))
+  const exact = open.find((c) => ledger.suggestedAmount(c) === amount && !ledger.isPaid(c, now))
+  if (exact) return exact
+  if (kind !== 'income' || !merchant) return undefined
+  const who = compact(merchant)
+  const byPerson = open.filter((c) => {
+    const first = c.person.split(' ')[0]
+    return first && first.length >= 3 && who.includes(compact(first))
+  })
+  const unpaid = byPerson.filter((c) => !ledger.isPaid(c, now))
+  return unpaid.length === 1 ? unpaid[0] : byPerson.length === 1 ? byPerson[0] : undefined
+}
+
+/** Convierte el texto de un SMS o correo del banco en un movimiento "por revisar". */
+export function movementFromMessage(ledger: Ledger, text: string): Movement | null {
+  const p = parseMessage(text)
+  if (!p.amount) return null
+  const account = matchAccount(ledger.accounts, p.lastDigits, p.bank, text)
+  const m = newMovement(p.kind, p.amount)
+  m.merchant = p.merchant
+  m.source = 'message'
+  m.rawText = text
+  m.needsReview = true
+  m.accountId = account?.id ?? null
+  m.gmf = computeGmf(ledger, p.amount, p.kind, account, m.date)
+  // Solo pagos e ingresos se vinculan a compromisos; las compras nunca.
+  if (p.kind === 'payment' || p.kind === 'income') {
+    const c = suggestedCommitment(ledger, p.amount, p.kind, p.merchant)
+    if (c) m.allocations = [{ commitmentId: c.id, amount: p.amount }]
+  }
+  return m
+}

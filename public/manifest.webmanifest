@@ -1,0 +1,11 @@
+{
+  "name": "AlDía",
+  "short_name": "AlDía",
+  "description": "Tus cuentas, cuotas y deudas, siempre al día.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f5f6fa",
+  "theme_color": "#0b1324",
+  "lang": "es",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

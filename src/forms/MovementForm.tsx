@@ -1,0 +1,458 @@
+import { useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { AlertTriangle, CheckCircle2, CreditCard, Plus, Trash2, XOctagon } from 'lucide-react'
+import type { Commitment, Movement, MovementKind } from '../lib/types'
+import { isIncomeKind, movementKindLabel, sourceLabel } from '../lib/types'
+import {
+  computeGmf, emptyOps, gmfApplies, newCommitment, newMovement, reimbursementMovement, syncReimbursement,
+} from '../lib/finance'
+import { addMonths, fromInputDate, money, round, toInputDate } from '../lib/money'
+import { useData } from '../data/data'
+import { Dropdown, MoneyInput, Segmented, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
+import { CommitmentForm } from './CommitmentForm'
+
+export interface MovementFormProps {
+  open?: boolean
+  movement?: Movement
+  commitment?: Commitment
+  /** Datos iniciales para un movimiento nuevo (mensaje del banco, factura). */
+  preset?: Partial<Movement>
+  onClose: () => void
+}
+
+interface Draft { key: string; commitmentId: string; amount: number | null; reimbursed: boolean }
+
+type AccountChoice = 'none' | 'other' | string
+
+let draftKey = 0
+const newKey = () => `d${draftKey++}`
+
+export function MovementForm({ open = true, movement, commitment, preset, onClose }: MovementFormProps) {
+  const { ledger, commit } = useData()
+  const toast = useToast()
+  const base = movement ?? (preset ? { ...newMovement(preset.kind ?? 'expense', preset.amount ?? 0), ...preset } : undefined)
+  const isHistory = movement?.source === 'history'
+
+  const [kind, setKind] = useState<MovementKind>(
+    base?.kind ?? (commitment ? (isIncomeKind(commitment.kind) ? 'income' : 'payment') : 'expense'))
+  const [amount, setAmount] = useState<number | null>(base?.amount || null)
+  const [date, setDate] = useState(base?.date ?? Date.now())
+  const [accountChoice, setAccountChoice] = useState<AccountChoice>(
+    base ? (base.accountId ?? (base.paidBy ? 'other' : 'none')) : (commitment?.accountId ?? 'none'))
+  const [paidBy, setPaidBy] = useState(base?.kind === 'income' ? '' : (base?.paidBy ?? ''))
+  const [oweIt, setOweIt] = useState(false)
+  const [destination, setDestination] = useState<string | null>(base?.kind === 'transfer' ? base.destinationAccountId : null)
+  const [categoryId, setCategoryId] = useState<string | null>(base?.categoryId ?? null)
+  const [note, setNote] = useState(base?.note ?? '')
+  const [drafts, setDrafts] = useState<Draft[]>(() => {
+    if (base) return base.allocations.map((a) => ({ key: newKey(), commitmentId: a.commitmentId, amount: a.amount, reimbursed: false }))
+    if (commitment) {
+      const s = ledger.suggestedAmount(commitment)
+      return [{ key: newKey(), commitmentId: commitment.id, amount: s > 0 ? s : null, reimbursed: false }]
+    }
+    return []
+  })
+  const [applyGmf, setApplyGmf] = useState(base ? base.gmf > 0 || ledger.account(base.accountId)?.gmfMode !== 'always' : true)
+  // Compra con tarjeta o crédito → compromiso
+  const [financeIt, setFinanceIt] = useState(true)
+  const [financeInstallments, setFinanceInstallments] = useState(1)
+  const [financeValue, setFinanceValue] = useState<number | null>(null)
+  const [financeDueDay, setFinanceDueDay] = useState(0)
+  const [financeReimburse, setFinanceReimburse] = useState(false)
+  const [financeReimbursedBy, setFinanceReimbursedBy] = useState('')
+  // Pago de tarjeta (extracto)
+  const initialCard = base?.kind === 'payment' ? base.destinationAccountId : null
+  const [paidCard, setPaidCard] = useState<string | null>(initialCard)
+  const [cardPaidValue, setCardPaidValue] = useState<number | null>(initialCard ? (base?.amount ?? null) : null)
+  const [extraIsCharges, setExtraIsCharges] = useState(!!initialCard)
+  const [subForm, setSubForm] = useState<null | 'convert' | 'cardPurchase'>(null)
+  const [saving, setSaving] = useState(false)
+
+  // MARK: Derivados
+
+  const account = accountChoice !== 'none' && accountChoice !== 'other' ? ledger.account(accountChoice) : undefined
+  const usesAllocations = kind === 'payment' || kind === 'income'
+  const allocationTotal = drafts.reduce((s, d) => s + (d.amount ?? 0), 0)
+  const isCardPayment = kind === 'payment' && !!paidCard
+  const total = isCardPayment && (cardPaidValue ?? 0) > 0
+    ? cardPaidValue!
+    : usesAllocations && drafts.length ? allocationTotal : (amount ?? 0)
+  const showsCategory = !isHistory && (kind === 'expense' || (kind === 'income' && drafts.length === 0))
+  const gmfValue = computeGmf(ledger, total, kind, account, date, movement?.id)
+  const isCreditPurchase = kind === 'expense' && !!account && ledger.isCredit(account) && !base?.financedCommitmentId
+  const cardDifference = (cardPaidValue ?? 0) - allocationTotal
+  const cardResolved = !isCardPayment || !(cardPaidValue && cardPaidValue > 0) || cardDifference === 0 || (cardDifference > 0 && extraIsCharges)
+  const canSave = total > 0 && drafts.every((d) => (d.amount ?? 0) > 0) && cardResolved &&
+    !(accountChoice === 'other' && kind !== 'income' && !paidBy.trim())
+
+  const categories = ledger.categories.filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'))
+
+  const selectable = useMemo(() => ledger.commitments.filter((c) =>
+    ledger.isOpen(c) && isIncomeKind(c.kind) === (kind === 'income') && !drafts.some((d) => d.commitmentId === c.id)),
+  [ledger, kind, drafts])
+
+  const entityGroups = useMemo(() => {
+    const groups = new Map<string, Commitment[]>()
+    for (const c of selectable) if (c.person) groups.set(c.person, [...(groups.get(c.person) ?? []), c])
+    return [...groups.entries()].filter(([, v]) => v.length > 1).sort(([a], [b]) => a.localeCompare(b))
+  }, [selectable])
+
+  const cardItems = (cardId: string) => ledger.commitments
+    .filter((c) => ledger.isOpen(c) && !isIncomeKind(c.kind) && ledger.card(c)?.id === cardId &&
+      !ledger.isPaid(c, date) && !drafts.some((d) => d.commitmentId === c.id))
+    .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+
+  // MARK: Acciones
+
+  const changeKind = (k: MovementKind) => {
+    setKind(k)
+    if (categoryId && ledger.category(categoryId)?.kind !== (k === 'income' ? 'income' : 'expense')) setCategoryId(null)
+    if (k === 'income' && accountChoice === 'other') setPaidBy('')
+    setDrafts((ds) => (k === 'payment' || k === 'income')
+      ? ds.filter((d) => isIncomeKind(ledger.commitment(d.commitmentId)?.kind ?? 'fixed') === (k === 'income'))
+      : [])
+    if (k !== 'payment') { setPaidCard(null); setCardPaidValue(null) }
+  }
+
+  const addDraft = (c: Commitment) => {
+    const typed = drafts.length === 0 && (amount ?? 0) > 0 ? amount : null
+    const s = ledger.suggestedAmount(c)
+    setDrafts((ds) => [...ds, { key: newKey(), commitmentId: c.id, amount: typed ?? (s > 0 ? s : null), reimbursed: false }])
+    if (accountChoice === 'none' && c.accountId) setAccountChoice(c.accountId)
+  }
+
+  const chooseCard = (cardId: string) => {
+    if (cardPaidValue === null && drafts.length === 0 && (amount ?? 0) > 0) setCardPaidValue(amount)
+    setPaidCard(cardId)
+    setExtraIsCharges(false)
+    const items = cardItems(cardId)
+    setDrafts((ds) => [...ds, ...items.map((c) => {
+      const s = ledger.suggestedAmount(c)
+      return { key: newKey(), commitmentId: c.id, amount: s > 0 ? s : null, reimbursed: false }
+    })])
+    if (accountChoice === cardId) setAccountChoice('none')
+  }
+
+  const updateDraft = (key: string, patch: Partial<Draft>) =>
+    setDrafts((ds) => ds.map((d) => (d.key === key ? { ...d, ...patch } : d)))
+
+  async function save() {
+    setSaving(true)
+    try {
+      const ops = emptyOps()
+      const payer = paidBy.trim()
+      const m: Movement = {
+        ...(base ?? newMovement(kind, total)),
+        kind,
+        amount: round(total, 2),
+        date,
+        note: note.trim(),
+        accountId: isHistory ? null : (account?.id ?? null),
+        paidBy: isHistory || accountChoice !== 'other' ? '' : (kind === 'income' ? 'Cruce de cuentas' : payer),
+        destinationAccountId: kind === 'transfer' ? destination : isCardPayment ? paidCard : null,
+        categoryId: showsCategory ? categoryId : null,
+        gmf: isHistory || !applyGmf ? 0 : gmfValue,
+        needsReview: false,
+        allocations: usesAllocations ? drafts.map((d) => ({ commitmentId: d.commitmentId, amount: d.amount ?? 0 })) : [],
+      }
+
+      if (kind === 'payment' && !movement) {
+        for (const d of drafts.filter((x) => x.reimbursed)) {
+          const c = ledger.commitment(d.commitmentId)
+          const r = c && reimbursementMovement(ledger, c, d.amount ?? 0, date, account && !ledger.isCredit(account) ? account.id : null)
+          if (r) ops.set.push({ col: 'movements', item: r })
+        }
+      }
+
+      if (isCreditPurchase && financeIt) {
+        let c = newCommitment({
+          name: m.note || m.merchant || 'Compra',
+          kind: 'installments',
+          amount: financeValue ?? 0,
+          person: account ? (account.bank || account.name) : '',
+          totalAmount: m.amount,
+          totalInstallments: financeInstallments,
+          startDate: addMonths(date, 1),
+          dueDay: financeDueDay,
+          creditAccountId: account?.id ?? null,
+          categoryId,
+          notes: m.rawText,
+          reimbursedBy: financeReimburse ? financeReimbursedBy.trim() : '',
+        })
+        if (c.reimbursedBy) c = syncReimbursement(ledger, c, ops)
+        ops.set.push({ col: 'commitments', item: c })
+        m.financedCommitmentId = c.id
+      }
+
+      if (oweIt && !movement && accountChoice === 'other') {
+        const names = drafts.map((d) => ledger.commitment(d.commitmentId)?.name).filter(Boolean).join(', ')
+        ops.set.push({
+          col: 'commitments',
+          item: newCommitment({
+            name: names ? `Pago de ${names}` : (m.note || 'Pago'), kind: 'iOwe', person: payer, totalAmount: m.amount, startDate: date,
+          }),
+        })
+      }
+
+      ops.set.push({ col: 'movements', item: m })
+      await commit(ops)
+      toast(movement ? 'Movimiento actualizado' : `${movementKindLabel[kind]} registrado`)
+      onClose()
+    } catch {
+      toast('No se pudo guardar. Revisa tu conexión.', true)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function remove() {
+    if (!movement || !confirm('¿Eliminar este movimiento?')) return
+    setSaving(true)
+    await commit({ set: [], del: [{ col: 'movements', id: movement.id }] })
+    toast('Movimiento eliminado')
+    onClose()
+  }
+
+  // MARK: Vista
+
+  const card = paidCard ? ledger.account(paidCard) : undefined
+  const title = movement ? (isHistory ? 'Pago anterior' : 'Movimiento') : commitment ? (kind === 'income' ? 'Registrar cobro' : 'Registrar pago') : 'Nuevo movimiento'
+
+  return (
+    <Sheet open={open} title={title} onClose={onClose} footer={
+      <>
+        <button className="btn" onClick={onClose}>Cancelar</button>
+        <button className="btn primary" disabled={!canSave || saving} onClick={save}>
+          {saving ? <Spinner /> : 'Guardar'}
+        </button>
+      </>
+    }>
+      <div className="form">
+        <div className="form-section">
+          {!isHistory && (
+            <Segmented layoutId={`kind-${movement?.id ?? 'new'}`} value={kind} onChange={changeKind}
+              options={(['expense', 'income', 'payment', 'transfer'] as const).map((k) => ({ value: k, label: k === 'transfer' ? 'Transf.' : movementKindLabel[k] }))} />
+          )}
+          {usesAllocations && drafts.length > 0 ? (
+            <div className="field-row">
+              <span>Total</span>
+              <strong className="num" style={{ fontSize: '1.5rem' }}>{money(total)}</strong>
+            </div>
+          ) : (
+            <MoneyInput big value={amount} onChange={setAmount} autoFocus={!base && !commitment} />
+          )}
+          <input className="control" placeholder={kind === 'payment' ? 'Nota (opcional)' : '¿De qué es?'} value={note} onChange={(e) => setNote(e.target.value)} />
+          <label className="field">
+            <span>Fecha</span>
+            <input className="control" type="date" value={toInputDate(date)} onChange={(e) => e.target.value && setDate(fromInputDate(e.target.value, date))} />
+          </label>
+        </div>
+
+        {usesAllocations && (
+          <div className="form-section">
+            <h3>{kind === 'income' ? '¿Es pago de alguien que te debe?' : '¿Qué pagaste?'}</h3>
+            <AnimatePresence initial={false}>
+              {drafts.map((d) => {
+                const c = ledger.commitment(d.commitmentId)
+                if (!c) return null
+                return (
+                  <motion.div key={d.key} className="alloc" layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}>
+                    <div className="alloc-head">
+                      <div>
+                        <strong>{c.name}</strong>
+                        {c.reimbursedBy && <><br /><small>Lo paga {c.reimbursedBy}</small></>}
+                      </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        {c.totalInstallments > 0 && (
+                          <small>Cuota {Math.min(ledger.paidInstallments(c) + (movement ? 0 : 1), c.totalInstallments)} de {c.totalInstallments}</small>
+                        )}
+                        <button className="icon-btn" aria-label="Quitar" onClick={() => setDrafts((ds) => ds.filter((x) => x.key !== d.key))}><Trash2 /></button>
+                      </div>
+                    </div>
+                    <MoneyInput value={d.amount} onChange={(v) => updateDraft(d.key, { amount: v })} />
+                    {kind === 'payment' && !movement && c.reimbursedBy && c.pairId && (
+                      <ToggleRow label={`${c.reimbursedBy} ya me lo pagó`} on={d.reimbursed} onChange={(v) => updateDraft(d.key, { reimbursed: v })} />
+                    )}
+                  </motion.div>
+                )
+              })}
+            </AnimatePresence>
+            <Dropdown disabled={selectable.length === 0 && (kind !== 'payment' || ledger.creditCards.length === 0)}
+              label={<><Plus /> {kind === 'income' ? 'Agregar deuda que me pagan' : 'Agregar compromiso'}</>}>
+              {(close) => (
+                <>
+                  {kind === 'payment' && ledger.creditCards.filter((a) => a.id !== paidCard).length > 0 && (
+                    <>
+                      <div className="menu-label">Pago de tarjeta</div>
+                      {ledger.creditCards.filter((a) => a.id !== paidCard).map((a) => {
+                        const n = cardItems(a.id).length
+                        return (
+                          <button key={a.id} onClick={() => { chooseCard(a.id); close() }}>
+                            <CreditCard /> Pago de {ledger.displayName(a)} ({n} cuota{n === 1 ? '' : 's'})
+                          </button>
+                        )
+                      })}
+                      <hr />
+                    </>
+                  )}
+                  {entityGroups.map(([name, items]) => (
+                    <button key={name} onClick={() => { items.forEach(addDraft); close() }}>Todo lo de {name} ({items.length})</button>
+                  ))}
+                  {entityGroups.length > 0 && <hr />}
+                  {selectable.map((c) => (
+                    <button key={c.id} onClick={() => { addDraft(c); close() }}>{c.person ? `${c.name} · ${c.person}` : c.name}</button>
+                  ))}
+                </>
+              )}
+            </Dropdown>
+            <p className="form-note">
+              {kind === 'payment'
+                ? 'Un solo pago puede cubrir varias cuotas, por ejemplo un pago a Addi que cubre traje, moto y regalo. Ajusta el valor de cada una según el extracto.'
+                : 'Si es plata de alguien que te debe, agrégalo aquí: suma a la cuenta donde llegó y se descuenta de lo que te debe.'}
+            </p>
+          </div>
+        )}
+
+        {isCardPayment && card && (
+          <div className="form-section">
+            <h3>Pago de {ledger.displayName(card)}</h3>
+            <label className="field"><span>Valor que pagaste</span><MoneyInput value={cardPaidValue} onChange={setCardPaidValue} /></label>
+            <div className="field-row"><span>Cuotas registradas</span><strong className="num">{money(allocationTotal)}</strong></div>
+            {(cardPaidValue ?? 0) > 0 && (cardDifference > 0 ? (
+              <>
+                <div className="callout warn"><AlertTriangle /> Faltan {money(cardDifference)} por registrar</div>
+                <button className="btn" onClick={() => setSubForm('cardPurchase')}><Plus /> Agregar compra a cuotas de {ledger.displayName(card)}</button>
+                <ToggleRow label="El resto son intereses u otros cargos" on={extraIsCharges} onChange={setExtraIsCharges} />
+              </>
+            ) : cardDifference < 0 ? (
+              <div className="callout error"><XOctagon /> Lo registrado supera lo pagado en {money(-cardDifference)}. Ajusta el valor de las cuotas.</div>
+            ) : (
+              <div className="callout ok"><CheckCircle2 /> Cuadra con lo registrado</div>
+            ))}
+            <button className="btn danger sm" onClick={() => { setPaidCard(null); setCardPaidValue(null) }}>Quitar pago de tarjeta</button>
+            <p className="form-note">Escribe lo que pagaste según el extracto. Si es más que las cuotas registradas, agrega las compras que faltan o márcalo como intereses u otros cargos. Todo el pago libera cupo de la tarjeta.</p>
+          </div>
+        )}
+
+        {isHistory ? (
+          <div className="callout info">No suma ni resta en tus cuentas, pero sí cuenta en los totales del mes de su fecha. Si lo pagaste desde una cuenta, bórralo y usa "Registrar pago".</div>
+        ) : (
+          <div className="form-section">
+            <h3>Cuenta</h3>
+            <label className="field">
+              <span>{kind === 'income' ? 'Llega a' : 'Sale de'}</span>
+              <select className="control" value={accountChoice} onChange={(e) => setAccountChoice(e.target.value)}>
+                <option value="none">Sin cuenta</option>
+                {ledger.accounts.map((a) => <option key={a.id} value={a.id}>{ledger.displayName(a)}</option>)}
+                <option value="other">{kind === 'income' ? 'No llegó a mis cuentas (cruce)' : 'Otra persona / cuenta'}</option>
+              </select>
+            </label>
+            {accountChoice === 'other' && kind !== 'income' && (
+              <>
+                <input className="control" placeholder="¿Quién pagó o de qué cuenta? (ej. Tatiana)" value={paidBy} onChange={(e) => setPaidBy(e.target.value)} />
+                {!movement && <ToggleRow label="Ahora le debo este dinero" on={oweIt} onChange={setOweIt} />}
+              </>
+            )}
+            {kind === 'transfer' && (
+              <label className="field">
+                <span>Hacia</span>
+                <select className="control" value={destination ?? ''} onChange={(e) => setDestination(e.target.value || null)}>
+                  <option value="">Otra persona / externa</option>
+                  {ledger.accounts.filter((a) => a.id !== account?.id).map((a) => <option key={a.id} value={a.id}>{ledger.displayName(a)}</option>)}
+                </select>
+              </label>
+            )}
+            {gmfApplies(kind, account) && (
+              <ToggleRow label="Cobrar 4x1000" hint={gmfValue > 0 ? money(gmfValue) : 'Dentro del tope exento'} on={applyGmf} onChange={setApplyGmf} />
+            )}
+            {accountChoice === 'other' && (
+              <p className="form-note">
+                {kind === 'income'
+                  ? 'Para cruces de cuentas: te lo pagó (por ejemplo pagando algo tuyo) pero la plata no entró a tus cuentas. Se descuenta de lo que te debe sin cambiar tus saldos.'
+                  : oweIt ? 'No afecta tus saldos. Se crea una deuda en "Lo que debo".' : 'No afecta el saldo de tus cuentas.'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {isCreditPurchase ? (
+          <div className="form-section">
+            <h3>Compra con {ledger.displayName(account)}</h3>
+            <ToggleRow label="Crear compromiso de pago" on={financeIt} onChange={setFinanceIt} />
+            {financeIt && (
+              <>
+                <div className="field-row"><span>Cuotas</span><Stepper value={financeInstallments} min={1} max={72} onChange={setFinanceInstallments} /></div>
+                <label className="field"><span>Valor de la cuota</span><MoneyInput value={financeValue} onChange={setFinanceValue} /></label>
+                <label className="field">
+                  <span>Día de pago</span>
+                  <select className="control" value={financeDueDay} onChange={(e) => setFinanceDueDay(Number(e.target.value))}>
+                    <option value={0}>Sin día fijo</option>
+                    {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>Día {i + 1}</option>)}
+                  </select>
+                </label>
+                <ToggleRow label="Me la paga otra persona" on={financeReimburse} onChange={setFinanceReimburse} />
+                {financeReimburse && <input className="control" placeholder="¿Quién? (ej. Mamá)" value={financeReimbursedBy} onChange={(e) => setFinanceReimbursedBy(e.target.value)} />}
+                <p className="form-note">
+                  Se crea en Compras a cuotas y usa cupo de la tarjeta. En los gastos del mes cuentan las cuotas que pagas, no la compra completa.
+                  Si no sabes la cuota, déjala vacía (≈ {total > 0 ? money(round(total / financeInstallments)) : 'total ÷ cuotas'}).
+                </p>
+              </>
+            )}
+          </div>
+        ) : base?.financedCommitmentId && ledger.commitment(base.financedCommitmentId) ? (
+          <div className="form-section">
+            <h3>Compra a cuotas</h3>
+            <div className="field-row">
+              <span>{ledger.commitment(base.financedCommitmentId)!.name}</span>
+              <strong>{ledger.progressText(ledger.commitment(base.financedCommitmentId)!) ? `Cuota ${ledger.progressText(ledger.commitment(base.financedCommitmentId)!)}` : 'A cuotas'}</strong>
+            </div>
+            <p className="form-note">Esta compra no cuenta entera en los gastos del mes: cuentan las cuotas que pagas.</p>
+          </div>
+        ) : null}
+
+        {showsCategory && (
+          <div className="form-section">
+            <h3>Categoría</h3>
+            <select className="control" value={categoryId ?? ''} onChange={(e) => setCategoryId(e.target.value || null)}>
+              <option value="">Sin categoría</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </div>
+        )}
+
+        {base && (base.source === 'message' || base.source === 'invoice' || base.merchant) && (
+          <div className="form-section">
+            <h3>Detectado automáticamente</h3>
+            {base.merchant && <div className="field-row"><span>Comercio / persona</span><strong>{base.merchant}</strong></div>}
+            <div className="field-row"><span>Origen</span><strong>{sourceLabel[base.source]}</strong></div>
+            {base.rawText && <p className="form-note">{base.rawText}</p>}
+          </div>
+        )}
+
+        {movement && kind === 'expense' && !movement.financedCommitmentId && !(account && ledger.isCredit(account)) && (
+          <div className="form-section">
+            <button className="btn" onClick={() => setSubForm('convert')}><CreditCard /> Convertir en compra a cuotas</button>
+            <p className="form-note">Para compras a crédito (Addi, almacén…). Se crea en Compromisos y en los gastos del mes cuentan las cuotas, no la compra completa.</p>
+          </div>
+        )}
+
+        {movement && <button className="btn danger" onClick={remove}><Trash2 /> Eliminar movimiento</button>}
+      </div>
+
+      {subForm === 'convert' && movement && (
+        <CommitmentForm fromPurchase={movement} onClose={() => setSubForm(null)} onSaved={async (c) => {
+          await commit({ set: [{ col: 'movements', item: { ...movement, financedCommitmentId: c.id, needsReview: false } }], del: [] })
+          onClose()
+        }} />
+      )}
+      {subForm === 'cardPurchase' && card && (
+        <CommitmentForm preset={{ kind: 'installments', person: card.bank || card.name, creditAccountId: card.id }}
+          onClose={() => setSubForm(null)}
+          onSaved={(c) => {
+            const s = c.amount > 0 ? c.amount : c.totalAmount > 0 && c.totalInstallments > 0 ? round(c.totalAmount / c.totalInstallments) : 0
+            setDrafts((ds) => [...ds, { key: newKey(), commitmentId: c.id, amount: s || null, reimbursed: false }])
+          }} />
+      )}
+    </Sheet>
+  )
+}
