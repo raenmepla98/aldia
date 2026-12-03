@@ -6,7 +6,7 @@ import { emptyOps, newAccount } from '../lib/finance'
 import { round } from '../lib/money'
 import { knownBanks } from '../lib/parser'
 import { useData } from '../data/data'
-import { MoneyInput, Sheet, Spinner, useToast } from '../components/ui'
+import { MoneyInput, Sheet, Spinner, useToast, canAutoFocus } from '../components/ui'
 
 const bankNames = [...new Set(knownBanks.map((b) => b.replace(/\b\w/g, (c) => c.toUpperCase())))]
 
@@ -96,7 +96,7 @@ export function AccountForm({ open = true, account, onClose }: { open?: boolean;
     }>
       <div className="form">
         <div className="form-section">
-          <input className="control" placeholder="Nombre (ej. Nómina, Nequi, Visa)" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!account} />
+          <input className="control" placeholder="Nombre (ej. Nómina, Nequi, Visa)" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!account && canAutoFocus()} />
           <input className="control" list="banks" placeholder="Banco o entidad" value={bank} onChange={(e) => setBank(e.target.value)} />
           <datalist id="banks">{bankNames.map((b) => <option key={b} value={b} />)}</datalist>
           <label className="field">

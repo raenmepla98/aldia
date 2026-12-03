@@ -759,3 +759,24 @@ input, select, textarea, button { min-width: 0; max-width: 100%; }
 .main, .sheet-body { min-width: 0; overflow-wrap: anywhere; }
 .page-head > div:first-child { min-width: 0; }
 .money-wrap { min-width: 0; }
+
+/* Teclado abierto en celular: la hoja ocupa solo lo visible y el pie no deja espacio extra abajo. */
+@media (max-width: 700px) {
+  .sheet { max-height: 94dvh; }
+  .sheet.keyboard { border-radius: 18px 18px 0 0; }
+  .sheet.keyboard .sheet-grabber { display: none; }
+  .sheet.keyboard .sheet-head { padding: .6rem 1rem; border-radius: 18px 18px 0 0; }
+  .sheet.keyboard .sheet-foot { padding-bottom: .6rem; }
+  .sheet-body { scroll-padding: 1rem; }
+}
+
+/* Fecha en iPhone: el selector nativo trae ancho y centrado propios que se salían de la tarjeta. */
+input[type='date'].control {
+  display: block;
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0;
+  text-align: left;
+}
+input[type='date'].control::-webkit-date-and-time-value { margin: 0; text-align: left; }
+input[type='date'].control::-webkit-datetime-edit { padding: 0; }

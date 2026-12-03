@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useRef, useState, type FocusEvent, type ReactNode } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'motion/react'
 import {
   ArrowDownCircle, Banknote, BookOpen, Car, CheckCircle2, CircleEllipsis, Clapperboard, CreditCard, HeartPulse,
@@ -74,6 +74,34 @@ export function AnimatedMoney({ value }: { value: number }) {
 
 // MARK: Hoja (modal en escritorio, deslizable desde abajo en celular)
 
+/**
+ * En celular el teclado tapa la parte de abajo de la pantalla sin cambiar su tamaño. Esto devuelve el espacio que
+ * de verdad queda visible (visualViewport) para que la hoja se ubique justo encima del teclado.
+ */
+function useKeyboardSpace(active: boolean) {
+  const [space, setSpace] = useState<{ bottom: number; height: number } | null>(null)
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!active || !vv) return
+    const update = () => {
+      const bottom = Math.max(0, window.innerHeight - (vv.height + vv.offsetTop))
+      setSpace({ bottom, height: vv.height })
+    }
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => {
+      vv.removeEventListener('resize', update)
+      vv.removeEventListener('scroll', update)
+    }
+  }, [active])
+  return space
+}
+
+const isMobile = () => typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches
+/** En pantallas táctiles no se abre el teclado solo al mostrar un formulario: lo abre la persona al tocar el campo. */
+export const canAutoFocus = () => typeof window !== 'undefined' && !window.matchMedia('(pointer: coarse)').matches
+
 export function Sheet({
   open, title, onClose, children, footer,
 }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
@@ -89,7 +117,19 @@ export function Sheet({
     }
   }, [open, onClose])
 
-  const mobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 700px)').matches
+  const mobile = isMobile()
+  const space = useKeyboardSpace(open && mobile)
+  const keyboardOpen = !!space && space.bottom > 80
+
+  // Al tocar un campo, llevarlo al centro de lo que queda visible (cuando el teclado termina de subir).
+  const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+    const t = e.target as HTMLElement
+    if (!mobile || !t.matches('input, textarea, select')) return
+    setTimeout(() => t.scrollIntoView({ block: 'center', behavior: 'smooth' }), 320)
+  }
+
+  const fit = mobile && space ? { bottom: space.bottom, maxHeight: space.height - (keyboardOpen ? 8 : space.height * 0.06) } : undefined
+
   return (
     <AnimatePresence>
       {open && (
@@ -97,10 +137,12 @@ export function Sheet({
           <motion.div className="sheet-backdrop" onClick={onClose}
             initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
           <motion.div
-            className="sheet"
+            className={`sheet${keyboardOpen ? ' keyboard' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-label={title}
+            style={fit}
+            onFocus={onFocus}
             initial={mobile ? { y: '100%' } : { opacity: 0, scale: 0.96, x: '-50%', y: '-46%' }}
             animate={mobile ? { y: 0 } : { opacity: 1, scale: 1, x: '-50%', y: '-50%' }}
             exit={mobile ? { y: '100%' } : { opacity: 0, scale: 0.96, x: '-50%', y: '-46%' }}
@@ -165,7 +207,7 @@ export function MoneyInput({
         id={id}
         className={`control num${big ? ' big' : ''}`}
         inputMode="numeric"
-        autoFocus={autoFocus}
+        autoFocus={autoFocus && canAutoFocus()}
         placeholder={placeholder}
         value={formatDigits(digits)}
         onChange={(e) => {

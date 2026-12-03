@@ -6,7 +6,7 @@ import { money } from '../lib/money'
 import { parseMessage } from '../lib/parser'
 import { useData } from '../data/data'
 import { useSheets } from '../components/sheets'
-import { Sheet, Spinner, useToast } from '../components/ui'
+import { Sheet, Spinner, useToast, canAutoFocus } from '../components/ui'
 
 /** Pega el SMS o la notificación del banco y AlDía lo convierte en un movimiento. */
 export function PasteMessageForm({ open = true, onClose }: { open?: boolean; onClose: () => void }) {
@@ -54,7 +54,7 @@ export function PasteMessageForm({ open = true, onClose }: { open?: boolean; onC
     }>
       <div className="form">
         <div className="form-section">
-          <textarea className="control" rows={5} autoFocus placeholder="Ej: Bancolombia: Compraste $45.900 en EXITO con tu T.Deb *1234…" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="control" rows={5} autoFocus={canAutoFocus()} placeholder="Ej: Bancolombia: Compraste $45.900 en EXITO con tu T.Deb *1234…" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="btn" onClick={paste}><ClipboardPaste /> Pegar del portapapeles</button>
         </div>
         {parsed && (
