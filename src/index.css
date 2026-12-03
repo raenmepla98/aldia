@@ -742,3 +742,20 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .login-page { padding: 1rem; }
   .login-card { padding: 1.8rem 1.25rem; border-radius: 24px; }
 }
+
+/* ---------- Ajuste a cualquier pantalla ----------
+   Los campos de formulario tienen un ancho mínimo propio (en Safari/iPhone es mayor que en Chrome) que
+   empuja las cuadrículas y los contenedores flexibles más allá de la pantalla. Aquí se anula en todos. */
+input, select, textarea, button { min-width: 0; max-width: 100%; }
+.input-icon input { width: 0; flex: 1 1 auto; }
+.input-icon { min-width: 0; }
+.auth-form, .auth-form label, .form, .form-section, .field, .alloc, .sidebar nav, .sidebar-actions { grid-template-columns: minmax(0, 1fr); }
+.auth-form > *, .form > *, .form-section > *, .field > *, .alloc > * { min-width: 0; }
+.field-row > span, .alloc-head > *, .callout > *, .section-head > * { min-width: 0; }
+.section-head .title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn { max-width: 100%; }
+.btn-dark, .btn-google { min-width: 0; padding: 0 1rem; }
+.btn-google { white-space: normal; text-align: center; }
+.main, .sheet-body { min-width: 0; overflow-wrap: anywhere; }
+.page-head > div:first-child { min-width: 0; }
+.money-wrap { min-width: 0; }
