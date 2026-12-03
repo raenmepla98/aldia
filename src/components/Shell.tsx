@@ -26,7 +26,16 @@ export function Shell() {
 
   useEffect(() => setDrawer(false), [location.pathname])
 
-  const initials = (user?.name || user?.email || '?').trim().slice(0, 1).toUpperCase()
+  // El + central agrega lo que corresponde a la sección en la que estás.
+  const path = location.pathname
+  const card = path.match(/^\/compromisos\/lista\/card-(.+)$/)?.[1]
+  const fab = path.startsWith('/compromisos')
+    ? { label: 'Nuevo compromiso', run: () => sheets.openCommitment(card ? { preset: { kind: 'installments', creditAccountId: card } } : {}) }
+    : path.startsWith('/cuentas')
+      ? { label: 'Nueva cuenta', run: () => sheets.openAccount(null) }
+      : { label: 'Nuevo movimiento', run: () => sheets.openMovement() }
+
+  const initials =(user?.name || user?.email || '?').trim().slice(0, 1).toUpperCase()
 
   return (
     <div className="app">
@@ -85,7 +94,7 @@ export function Shell() {
 
       <nav className="bottom-nav">
         {links.slice(0, 2).map((l) => <BottomLink key={l.to} {...l} />)}
-        <button className="fab" aria-label="Nuevo movimiento" onClick={() => sheets.openMovement()}><Plus /></button>
+        <button className="fab" aria-label={fab.label} onClick={fab.run}><Plus /></button>
         {links.slice(2, 4).map((l) => <BottomLink key={l.to} {...l} />)}
       </nav>
     </div>
