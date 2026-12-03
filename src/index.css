@@ -47,6 +47,8 @@ a { color: inherit; }
 
 .login-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
   min-height: 100dvh;
   place-items: center;
   padding: 1.5rem;
@@ -57,7 +59,8 @@ a { color: inherit; }
 }
 
 .login-card {
-  width: min(100%, 430px);
+  width: 100%;
+  max-width: 430px;
   padding: 2.4rem clamp(1.4rem, 5vw, 2.6rem);
   border: 1px solid rgba(255, 255, 255, .82);
   border-radius: 28px;
@@ -735,3 +738,7 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   input:not(.big), select, textarea { font-size: 16px; }
 }
 .row .control.grow { min-width: 0; }
+@media (max-width: 480px) {
+  .login-page { padding: 1rem; }
+  .login-card { padding: 1.8rem 1.25rem; border-radius: 24px; }
+}
