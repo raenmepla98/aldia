@@ -211,7 +211,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <input className="control" type="date" value={toInputDate(dueDate)} onChange={(e) => e.target.value && setDueDate(fromInputDate(e.target.value, dueDate))} />
           </label>
           <p className="form-note">
-            Se paga el día {dueDay} de cada mes{dueDay > 28 ? ' (en meses más cortos, el último día)' : ''}. Cada pago cuenta para el mes en que lo haces.
+            Se paga el día {dueDay} de cada mes{dueDay > 28 ? ' (en meses más cortos, el último día)' : ''}. Cada pago cuenta para la próxima fecha límite: si pagas antes, ese mes ya queda al día.
           </p>
         </div>
 

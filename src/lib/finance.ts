@@ -1,7 +1,9 @@
 import type { Account, Category, Commitment, Data, Movement, MovementKind } from './types'
 import { isCreditType, isIncomeKind } from './types'
-import { compact, round, sameMonth, startOfMonth, uid } from './money'
+import { addMonths, compact, dateInMonth, round, sameMonth, startOfMonth, uid } from './money'
 import { parseMessage } from './parser'
+
+const GRACE_DAYS = 5
 
 export interface Payment {
   amount: number
@@ -147,11 +149,37 @@ export class Ledger {
 
   private coveredCache = new Map<string, number[]>()
 
-  /** Meses con pago: cada pago cuenta para el mes en que se hizo. */
+  /**
+   * Meses con pago. Cada pago cuenta para la próxima fecha límite (la del mismo día o la siguiente):
+   * pagar el 30 de nov algo que vence el 1 de dic cubre diciembre; pagar el 30 de nov algo que vence
+   * el 30 cubre noviembre. Si ese mes ya estaba cubierto, el pago va al mes anterior pendiente
+   * (pago atrasado) o, si no, al siguiente (pago adelantado). Un pago hasta 5 días tarde aún cuenta
+   * para el mes que vencía.
+   */
   coveredMonths(c: Commitment): number[] {
     const cached = this.coveredCache.get(c.id)
     if (cached) return cached
-    const result = [...new Set((this.paymentsMap.get(c.id) ?? []).map((p) => startOfMonth(p.movement.date)))]
+    const payments = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
+    const day = c.dueDay > 0 ? c.dueDay : new Date(c.startDate).getDate()
+    const covered = new Set<number>()
+    const first = payments[0] ? startOfMonth(payments[0].movement.date) : Infinity
+    const earliest = Math.min(startOfMonth(c.startDate), first)
+    for (const p of payments) {
+      const d = new Date(p.movement.date)
+      const month = startOfMonth(p.movement.date)
+      const deadline = new Date(dateInMonth(month, day)).getDate()
+      let target = d.getDate() <= deadline ? month : addMonths(month, 1)
+      // Pocos días tarde (ej. vence el 1 y se paga el 2): sigue contando para ese mes.
+      const late = d.getDate() - deadline
+      if (late > 0 && late <= GRACE_DAYS && month >= startOfMonth(c.startDate) && !covered.has(month)) target = month
+      if (covered.has(target)) {
+        const prev = addMonths(target, -1)
+        if (prev >= earliest && !covered.has(prev)) target = prev
+        else while (covered.has(target)) target = addMonths(target, 1)
+      }
+      covered.add(target)
+    }
+    const result = [...covered]
     this.coveredCache.set(c.id, result)
     return result
   }
