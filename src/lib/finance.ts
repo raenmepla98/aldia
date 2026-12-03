@@ -12,8 +12,9 @@ const DAY = 86_400_000
  * límite (pagar antes cuenta para ese mes), salvo que se pague pocos días tarde, que cuenta para
  * el mes que vencía. Ej. vence el 1 y se paga el 30 del mes anterior → ese mes; vence el 10 y se
  * paga el 12 → ese mismo mes; vence el 20 y se paga el 3 del mes siguiente → el mes siguiente.
+ * Un pago atrasado nunca cuenta para un mes anterior al inicio del compromiso.
  */
-export function coveredMonth(dueDay: number, date: number) {
+export function coveredMonth(dueDay: number, date: number, startMonth = -Infinity) {
   const month = startOfMonth(date)
   if (dueDay <= 0) return month
   const day = new Date(date)
@@ -21,7 +22,9 @@ export function coveredMonth(dueDay: number, date: number) {
   const dues = [-1, 0, 1].map((n) => dateInMonth(addMonths(month, n), dueDay))
   const prev = dues.filter((d) => d <= day.getTime()).pop()
   const next = dues.find((d) => d >= day.getTime())!
-  if (prev !== undefined && prev !== next && Math.round((day.getTime() - prev) / DAY) <= GRACE_DAYS) return startOfMonth(prev)
+  // Pago atrasado: solo si esa fecha límite ya le correspondía (no antes de que empezara el compromiso).
+  if (prev !== undefined && prev !== next && startOfMonth(prev) >= startMonth &&
+    Math.round((day.getTime() - prev) / DAY) <= GRACE_DAYS) return startOfMonth(prev)
   return startOfMonth(next)
 }
 
@@ -182,7 +185,7 @@ export class Ledger {
     const covered = new Set<number>()
     const payments = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
     for (const p of payments) {
-      let month = coveredMonth(c.dueDay, p.movement.date)
+      let month = coveredMonth(c.dueDay, p.movement.date, startOfMonth(c.startDate))
       if (covered.has(month)) {
         // Dos pagos para el mismo mes: si el anterior quedó sin pagar (y es reciente), es un pago atrasado;
         // si no, es un adelanto.
