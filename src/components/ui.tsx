@@ -93,20 +93,40 @@ const isMobile = () => typeof window !== 'undefined' && window.matchMedia('(max-
 /** En pantallas táctiles no se abre el teclado solo al mostrar un formulario: lo abre la persona al tocar el campo. */
 export const canAutoFocus = () => typeof window !== 'undefined' && !window.matchMedia('(pointer: coarse)').matches
 
+/**
+ * Bloquea el scroll de la página mientras haya alguna hoja abierta. Lleva la cuenta de las hojas
+ * abiertas: antes cada hoja guardaba y restauraba el valor anterior, y con dos hojas a la vez
+ * (ej. pagar desde un compromiso) podía quedar bloqueado para siempre.
+ */
+let scrollLocks = 0
+function lockScroll() {
+  if (scrollLocks++ === 0) document.body.style.overflow = 'hidden'
+  let done = false
+  return () => {
+    if (done) return
+    done = true
+    if (--scrollLocks <= 0) {
+      scrollLocks = 0
+      document.body.style.overflow = ''
+    }
+  }
+}
+
 export function Sheet({
   open, title, onClose, children, footer,
 }: { open: boolean; title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
   useEffect(() => {
     if (!open) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && closeRef.current()
     window.addEventListener('keydown', onKey)
-    const prev = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    const unlock = lockScroll()
     return () => {
       window.removeEventListener('keydown', onKey)
-      document.body.style.overflow = prev
+      unlock()
     }
-  }, [open, onClose])
+  }, [open])
 
   const mobile = isMobile()
   const space = useKeyboardSpace(open && mobile)
