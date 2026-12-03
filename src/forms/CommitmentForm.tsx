@@ -3,7 +3,7 @@ import { Clock, Link2, PlusCircle, Trash2 } from 'lucide-react'
 import type { Commitment, CommitmentKind, Movement } from '../lib/types'
 import { commitmentKindLabel, isDebtKind, isIncomeKind, personPrompt } from '../lib/types'
 import { deleteCommitmentOps, emptyOps, historyMovement, newCommitment, removePayment, syncReimbursement, type Ops } from '../lib/finance'
-import { addMonths, dateInMonth, fromInputDate, money, round, shortDate, startOfMonth, toInputDate } from '../lib/money'
+import { addMonths, dateInMonth, money, pickDate, round, shortDate, startOfMonth, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
 import { useSheets } from '../components/sheets'
 import { MoneyInput, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
@@ -196,8 +196,10 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         <div className="form-section">
           <h3>¿Cuándo se paga?</h3>
           <label className="field">
-            <span>{commitment ? 'Próxima fecha límite de pago' : 'Fecha límite de pago'}</span>
-            <input className="control" type="date" value={toInputDate(dueDate)} onChange={(e) => e.target.value && setDueDate(fromInputDate(e.target.value, dueDate))} />
+            <span>Próxima fecha límite de pago</span>
+            {/* No puede ser antes de hoy. */}
+            <input className="control" type="date" min={toInputDate(Date.now())} value={toInputDate(dueDate)}
+              onChange={(e) => e.target.value && setDueDate(pickDate(e.target.value, dueDate, { min: Date.now() }))} />
           </label>
           <p className="form-note">
             Se paga el día {dueDay} de cada mes{dueDay > 28 ? ' (en meses más cortos, el último día)' : ''}. Cada pago cuenta para la fecha límite más cercana: si pagas unos días antes o después, ese mes queda al día.

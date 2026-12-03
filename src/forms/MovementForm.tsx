@@ -6,7 +6,7 @@ import { isIncomeKind, movementKindLabel, sourceLabel } from '../lib/types'
 import {
   computeGmf, emptyOps, gmfApplies, newCommitment, newMovement, reimbursementMovement, syncReimbursement,
 } from '../lib/finance'
-import { addMonths, compact, fromInputDate, money, round, startOfMonth, toInputDate } from '../lib/money'
+import { addMonths, compact, money, round, startOfMonth, toInputDate, pickDate } from '../lib/money'
 import { useData } from '../data/data'
 import { Dropdown, MoneyInput, Segmented, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
 import { CommitmentForm } from './CommitmentForm'
@@ -269,7 +269,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
           <input className="control" placeholder={kind === 'payment' ? 'Nota (opcional)' : '¿De qué es?'} value={note} onChange={(e) => setNote(e.target.value)} />
           <label className="field">
             <span>Fecha</span>
-            <input className="control" type="date" value={toInputDate(date)} onChange={(e) => e.target.value && setDate(fromInputDate(e.target.value, date))} />
+            <input className="control" type="date" max={toInputDate(Date.now())} value={toInputDate(date)}
+              onChange={(e) => e.target.value && setDate(pickDate(e.target.value, date, { max: Date.now() }))} />
           </label>
         </div>
 

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { Commitment } from '../lib/types'
 import { isIncomeKind } from '../lib/types'
 import { emptyOps, historyMovement } from '../lib/finance'
-import { addMonths, dateInMonth, fromInputDate, startOfMonth, toInputDate } from '../lib/money'
+import { addMonths, dateInMonth, startOfMonth, toInputDate, pickDate } from '../lib/money'
 import { useData } from '../data/data'
 import { MoneyInput, Sheet, Spinner, ToggleRow, useToast } from '../components/ui'
 
@@ -53,7 +53,8 @@ export function HistoryPaymentForm({ open = true, commitment, onClose }: { open?
           <MoneyInput value={amount} onChange={setAmount} big autoFocus />
           <label className="field">
             <span>Fecha</span>
-            <input className="control" type="date" value={toInputDate(date)} onChange={(e) => e.target.value && setDate(fromInputDate(e.target.value, date))} />
+            <input className="control" type="date" max={toInputDate(Date.now())} value={toInputDate(date)}
+              onChange={(e) => e.target.value && setDate(pickDate(e.target.value, date, { max: Date.now() }))} />
           </label>
           {pair && (
             <ToggleRow label={`${pair.person} ya me lo pagó`} hint={'También se registra en su "Me deben".'} on={mirror} onChange={setMirror} />

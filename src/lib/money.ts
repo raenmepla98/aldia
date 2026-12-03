@@ -85,6 +85,14 @@ export const fromInputDate = (s: string, keepTime?: number) => {
   return new Date(y, m - 1, d, base.getHours(), base.getMinutes()).getTime()
 }
 
+/** Fecha elegida en un <input type="date"> sin pasar de un límite (iPhone no siempre respeta min/max). */
+export const pickDate = (s: string, keepTime: number, limit: { min?: number; max?: number }) => {
+  const day = s
+  if (limit.max !== undefined && day > toInputDate(limit.max)) return fromInputDate(toInputDate(limit.max), keepTime)
+  if (limit.min !== undefined && day < toInputDate(limit.min)) return fromInputDate(toInputDate(limit.min), keepTime)
+  return fromInputDate(day, keepTime)
+}
+
 export const uid = () =>
   (crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`).replace(/-/g, '').slice(0, 20)
 
