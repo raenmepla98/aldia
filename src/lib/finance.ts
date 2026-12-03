@@ -1,6 +1,6 @@
 import type { Account, Category, Commitment, Data, Movement, MovementKind } from './types'
 import { isCreditType, isIncomeKind } from './types'
-import { addMonths, compact, round, sameMonth, startOfMonth, daysInMonth, uid } from './money'
+import { compact, round, sameMonth, startOfMonth, uid } from './money'
 import { parseMessage } from './parser'
 
 export interface Payment {
@@ -147,32 +147,11 @@ export class Ledger {
 
   private coveredCache = new Map<string, number[]>()
 
-  /**
-   * Mes que cubre cada pago: su propio mes, o el siguiente si esa fecha de pago está más cerca (pagar el 30/nov
-   * lo del día 10 cubre diciembre). Nunca un mes que ya pasó: pagar el 3/dic lo del día 31 cubre diciembre.
-   * (No se limita por la fecha de inicio: los pagos anteriores pueden ser de antes de crear el compromiso.)
-   */
+  /** Meses con pago: cada pago cuenta para el mes en que se hizo. */
   coveredMonths(c: Commitment): number[] {
     const cached = this.coveredCache.get(c.id)
     if (cached) return cached
-    const taken = new Set<number>()
-    const list = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
-    for (const p of list) {
-      const date = p.movement.date
-      const own = startOfMonth(date)
-      let month = own
-      if (c.dueDay > 0) {
-        const due = (offset: number) => {
-          const start = addMonths(own, offset)
-          const d = new Date(start)
-          d.setDate(Math.min(c.dueDay, daysInMonth(start)))
-          return d.getTime()
-        }
-        month = Math.abs(due(1) - date) < Math.abs(due(0) - date) ? addMonths(own, 1) : own
-      }
-      taken.add(month)
-    }
-    const result = [...taken]
+    const result = [...new Set((this.paymentsMap.get(c.id) ?? []).map((p) => startOfMonth(p.movement.date)))]
     this.coveredCache.set(c.id, result)
     return result
   }

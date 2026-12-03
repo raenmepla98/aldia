@@ -48,7 +48,7 @@ export function CommitmentRow({
   if (c.person) parts.push(c.person)
   if (c.dueDay > 0) parts.push(`Día ${c.dueDay}`)
   const p = ledger.progressText(c)
-  if (p) parts.push(`Cuota ${p}`)
+  if (p) parts.push(`${p} pagadas`)
   if (c.reimbursedBy) parts.push(`Lo paga ${c.reimbursedBy}`)
   const est = ledger.estimatedInstallment(c)
   const main = c.amount > 0 ? money(c.amount) : est ? `≈ ${money(est)}` : money(c.totalAmount)

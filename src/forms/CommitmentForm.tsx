@@ -42,8 +42,13 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   const [hasInstallments, setHasInstallments] = useState(init.totalInstallments > 0)
   const [totalInstallments, setTotalInstallments] = useState(Math.max(1, init.totalInstallments || 12))
   const [totalAmount, setTotalAmount] = useState<number | null>(init.totalAmount || null)
-  const [startDate, setStartDate] = useState(init.startDate)
-  const [dueDay, setDueDay] = useState(init.dueDay)
+  // Fecha límite de pago: el próximo vencimiento. Se repite el mismo día cada mes.
+  const [dueDate, setDueDate] = useState(() => {
+    if (!commitment) return init.startDate
+    const day = init.dueDay > 0 ? init.dueDay : new Date(init.startDate).getDate()
+    const month = startOfMonth(Date.now())
+    return dateInMonth(ledger.isPaid(init, month) ? addMonths(month, 1) : month, day)
+  })
   const [accountId, setAccountId] = useState(init.accountId)
   const [categoryId, setCategoryId] = useState(init.categoryId)
   const [notes, setNotes] = useState(init.notes)
@@ -61,16 +66,10 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   const usesTotal = kind === 'installments' || isDebtKind(kind)
   const estimated = !amount && totalAmount && usesInstallments ? round(totalAmount / totalInstallments) : null
   const income = isIncomeKind(kind)
-  // Cuotas ya pagadas: las últimas fechas de pago que ya pasaron (ej. día 30, hoy 3/dic → 30 sep, 30 oct, 30 nov).
-  const payDay = dueDay > 0 ? dueDay : new Date(startDate).getDate()
-  const paidDates = (() => {
-    if (commitment || !usesInstallments || paidBefore <= 0) return []
-    const now = Date.now()
-    let last = startOfMonth(now)
-    if (dateInMonth(last, payDay) > now) last = addMonths(last, -1)
-    return Array.from({ length: paidBefore }, (_, i) => dateInMonth(addMonths(last, i - paidBefore + 1), payDay))
-  })()
-  const nextDue = paidDates.length ? dateInMonth(addMonths(paidDates[paidDates.length - 1], 1), payDay) : null
+  const dueDay = new Date(dueDate).getDate()
+  // Cuotas ya pagadas: los meses anteriores a la fecha límite (ej. 30 dic con 3 pagadas → 30 sep, 30 oct, 30 nov).
+  const paidDates = commitment || !usesInstallments || paidBefore <= 0 ? []
+    : Array.from({ length: paidBefore }, (_, i) => dateInMonth(addMonths(dueDate, i - paidBefore), dueDay))
   const canSave = name.trim().length > 0 && ((amount ?? 0) > 0 || (totalAmount ?? 0) > 0)
 
   async function save() {
@@ -86,8 +85,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         amount: amount ?? 0,
         totalInstallments: usesInstallments ? totalInstallments : 0,
         totalAmount: usesTotal ? (totalAmount ?? 0) : 0,
-        // Con cuotas ya pagadas, la primera cuota es la más antigua de ellas.
-        startDate: paidDates.length ? paidDates[0] : startDate,
+        startDate: current ? current.startDate : (paidDates[0] ?? dueDate),
         dueDay,
         accountId,
         categoryId,
@@ -110,7 +108,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             if (pair) ops.set.push({ col: 'movements', item: historyMovement(pair, suggested, when) })
           }
         } else if (isDebtKind(kind) && (paidBeforeAmount ?? 0) > 0) {
-          ops.set.push({ col: 'movements', item: historyMovement(c, paidBeforeAmount!, startDate) })
+          ops.set.push({ col: 'movements', item: historyMovement(c, paidBeforeAmount!, addMonths(dueDate, -1)) })
         }
       }
       await commit(ops)
@@ -209,25 +207,11 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         <div className="form-section">
           <h3>¿Cuándo se paga?</h3>
           <label className="field">
-            <span>Día de pago de cada mes</span>
-            <select className="control" value={dueDay} onChange={(e) => setDueDay(Number(e.target.value))}>
-              <option value={0}>Sin día fijo</option>
-              {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>Día {i + 1}</option>)}
-            </select>
+            <span>{commitment ? 'Próxima fecha límite de pago' : 'Fecha límite de pago'}</span>
+            <input className="control" type="date" value={toInputDate(dueDate)} onChange={(e) => e.target.value && setDueDate(fromInputDate(e.target.value, dueDate))} />
           </label>
-          {paidDates.length > 0 ? (
-            <div className="field-row"><span>Primera cuota</span><strong>{shortDate(paidDates[0])}</strong></div>
-          ) : (
-            <label className="field">
-              <span>{usesInstallments ? 'Fecha de la primera cuota' : 'Empieza desde'}</span>
-              <input className="control" type="date" value={toInputDate(startDate)} onChange={(e) => e.target.value && setStartDate(fromInputDate(e.target.value, startDate))} />
-            </label>
-          )}
           <p className="form-note">
-            {dueDay > 0 ? `Se paga el día ${dueDay} de cada mes (en meses más cortos, el último día). ` : 'Sin día fijo: cuenta como pagado si hay un pago en el mes. '}
-            {usesInstallments
-              ? (paidDates.length > 0 ? 'La primera cuota se calcula con las cuotas que ya pagaste (abajo).' : 'Fecha en que pagas (o pagarás) la primera cuota. Si ya pagaste algunas, indícalo abajo y se calcula sola.')
-              : 'Es desde cuándo existe este gasto (por ejemplo, el mes en que empezaste a pagar el arriendo). No es un rango: solo una fecha.'}
+            Se paga el día {dueDay} de cada mes{dueDay > 28 ? ' (en meses más cortos, el último día)' : ''}. Cada pago cuenta para el mes en que lo haces.
           </p>
         </div>
 
@@ -235,15 +219,12 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
           <div className="form-section">
             <h3>¿Ya habías pagado algo?</h3>
             <div className="field-row"><span>Cuotas ya pagadas</span><Stepper value={paidBefore} min={0} max={totalInstallments} onChange={setPaidBefore} /></div>
-            {paidDates.length > 0 ? (
+            {paidDates.length > 0 && (
               <div className="callout info">
-                <span>
-                  Se registran como pagadas: <strong>{paidDates.map(shortDate).join(', ')}</strong>.
-                  {nextDue && paidBefore < totalInstallments && <> La siguiente queda pendiente para el <strong>{shortDate(nextDue)}</strong>.</>}
-                </span>
+                <span>Pagadas: <strong>{paidDates.map(shortDate).join(', ')}</strong>. Próximo pago: <strong>{shortDate(dueDate)}</strong>.</span>
               </div>
-            ) : null}
-            <p className="form-note">Son las últimas cuotas cuya fecha de pago ya pasó (según el día de pago). Cuentan como pagos anteriores: no restan de tus cuentas.</p>
+            )}
+            <p className="form-note">Se marcan en los meses anteriores a la fecha límite. No restan de tus cuentas.</p>
           </div>
         )}
         {!commitment && !usesInstallments && isDebtKind(kind) && (
