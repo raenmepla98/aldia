@@ -93,7 +93,7 @@ export function HomePage() {
       <div className="stats" style={{ margin: '1rem 0 1.4rem' }}>
         <Stat icon={TrendingUp} label="Ingresos del mes" value={income} color="var(--green)" loading={loading} />
         <Stat icon={TrendingDown} label="Gastos y pagos" value={spent} color="var(--red)" loading={loading} />
-        <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} />
+        <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} wide />
         <Stat icon={HandCoins} label="Te deben / Debes" value={t.owedToMe} extra={t.iOwe} loading={loading} wide />
       </div>
 
