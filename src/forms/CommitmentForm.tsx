@@ -198,18 +198,24 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         </div>
 
         <div className="form-section">
-          <h3>Fechas</h3>
+          <h3>¿Cuándo se paga?</h3>
           <label className="field">
-            <span>{usesInstallments ? 'Primera cuota' : 'Desde'}</span>
-            <input className="control" type="date" value={toInputDate(startDate)} onChange={(e) => e.target.value && setStartDate(fromInputDate(e.target.value, startDate))} />
-          </label>
-          <label className="field">
-            <span>Día de pago</span>
+            <span>Día de pago de cada mes</span>
             <select className="control" value={dueDay} onChange={(e) => setDueDay(Number(e.target.value))}>
               <option value={0}>Sin día fijo</option>
               {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>Día {i + 1}</option>)}
             </select>
           </label>
+          <label className="field">
+            <span>{usesInstallments ? 'Fecha de la primera cuota' : 'Empieza desde'}</span>
+            <input className="control" type="date" value={toInputDate(startDate)} onChange={(e) => e.target.value && setStartDate(fromInputDate(e.target.value, startDate))} />
+          </label>
+          <p className="form-note">
+            {dueDay > 0 ? `Se paga el día ${dueDay} de cada mes (en meses más cortos, el último día). ` : 'Sin día fijo: cuenta como pagado si hay un pago en el mes. '}
+            {usesInstallments
+              ? 'La primera cuota es desde cuándo empiezas a pagar; sirve para registrar las cuotas que ya pagaste.'
+              : 'Es desde cuándo existe este gasto (por ejemplo, el mes en que empezaste a pagar el arriendo). No es un rango: solo una fecha.'}
+          </p>
         </div>
 
         {!commitment && usesInstallments && (
