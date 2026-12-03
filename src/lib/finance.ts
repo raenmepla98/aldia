@@ -145,21 +145,41 @@ export class Ledger {
   progressText = (c: Commitment) =>
     c.totalInstallments > 0 ? `${this.paidInstallments(c)} de ${c.totalInstallments}` : null
 
-  /** Un pago cuenta para la fecha de pago más cercana (pagar el 30/nov lo del día 10 cubre diciembre). */
-  coveredMonth(c: Commitment, date: number): number {
-    if (c.dueDay <= 0) return startOfMonth(date)
-    const due = (offset: number) => {
-      const start = addMonths(startOfMonth(date), offset)
-      const d = new Date(start)
-      d.setDate(Math.min(c.dueDay, daysInMonth(start)))
-      return d.getTime()
+  private coveredCache = new Map<string, number[]>()
+
+  /**
+   * Mes que cubre cada pago: su propio mes, o el siguiente si esa fecha de pago está más cerca (pagar el 30/nov
+   * lo del día 10 cubre diciembre). Nunca un mes que ya pasó: pagar el 3/dic lo del día 31 cubre diciembre.
+   * (No se limita por la fecha de inicio: los pagos anteriores pueden ser de antes de crear el compromiso.)
+   */
+  coveredMonths(c: Commitment): number[] {
+    const cached = this.coveredCache.get(c.id)
+    if (cached) return cached
+    const taken = new Set<number>()
+    const list = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
+    for (const p of list) {
+      const date = p.movement.date
+      const own = startOfMonth(date)
+      let month = own
+      if (c.dueDay > 0) {
+        const due = (offset: number) => {
+          const start = addMonths(own, offset)
+          const d = new Date(start)
+          d.setDate(Math.min(c.dueDay, daysInMonth(start)))
+          return d.getTime()
+        }
+        month = Math.abs(due(1) - date) < Math.abs(due(0) - date) ? addMonths(own, 1) : own
+      }
+      taken.add(month)
     }
-    const nearest = [-1, 0, 1].map(due).sort((a, b) => Math.abs(a - date) - Math.abs(b - date))[0]
-    return startOfMonth(nearest)
+    const result = [...taken]
+    this.coveredCache.set(c.id, result)
+    return result
   }
 
   isPaid(c: Commitment, month: number) {
-    return (this.paymentsMap.get(c.id) ?? []).some((p) => sameMonth(this.coveredMonth(c, p.movement.date), month))
+    const m = startOfMonth(month)
+    return this.coveredMonths(c).includes(m)
   }
 
   isOpen = (c: Commitment) => c.isActive && !this.isFinished(c)
