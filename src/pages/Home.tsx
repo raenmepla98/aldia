@@ -94,7 +94,7 @@ export function HomePage() {
         <Stat icon={TrendingUp} label="Ingresos del mes" value={income} color="var(--green)" loading={loading} />
         <Stat icon={TrendingDown} label="Gastos y pagos" value={spent} color="var(--red)" loading={loading} />
         <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} />
-        <Stat icon={HandCoins} label="Te deben / Debes" value={t.owedToMe} extra={t.iOwe} loading={loading} />
+        <Stat icon={HandCoins} label="Te deben / Debes" value={t.owedToMe} extra={t.iOwe} loading={loading} wide />
       </div>
 
       <div className="grid-2">
@@ -155,9 +155,9 @@ export function HomePage() {
   )
 }
 
-function Stat({ icon: Icon, label, value, extra, color, loading }: { icon: typeof Wallet; label: string; value: number; extra?: number; color?: string; loading: boolean }) {
+function Stat({ icon: Icon, label, value, extra, color, loading, wide }: { icon: typeof Wallet; label: string; value: number; extra?: number; color?: string; loading: boolean; wide?: boolean }) {
   return (
-    <div className="card stat">
+    <div className={`card stat${wide ? ' wide' : ''}`}>
       <div className="label"><Icon /> {label}</div>
       <div className="value" style={{ color }}>
         {loading ? <Skeleton h={20} w="70%" /> : extra !== undefined ? <><AnimatedMoney value={value} /> <span style={{ color: 'var(--faint)' }}>/</span> <AnimatedMoney value={extra} /></> : <AnimatedMoney value={value} />}

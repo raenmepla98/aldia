@@ -491,16 +491,17 @@ button.row:hover, a.row:hover { background: var(--surface-2); }
 .month-switch { display: inline-flex; align-items: center; gap: .3rem; padding: .25rem; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 .month-switch span { min-width: 9.5rem; font-size: .9rem; font-weight: 600; text-align: center; }
 
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .75rem; }
+.stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .75rem; }
 .stat { padding: .95rem 1rem; border-radius: 16px; }
 .stat .label { display: flex; align-items: center; gap: .4rem; color: var(--muted); font-size: .76rem; font-weight: 500; }
 .stat .label svg { width: .95rem; height: .95rem; }
 .stat .value { margin-top: .25rem; overflow: hidden; font-size: 1.12rem; font-weight: 700; letter-spacing: -.02em; text-overflow: ellipsis; white-space: nowrap; }
 
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; align-items: start; }
-@media (max-width: 1100px) { .grid-2 { grid-template-columns: 1fr; } }
+.grid-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+@media (max-width: 1100px) { .grid-2 { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 700px) {
-  .stats { grid-template-columns: 1fr 1fr; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stats .stat.wide { grid-column: span 2; }
   .hero-grid { grid-template-columns: 1fr 1fr; }
   .hero-grid .hero-tile:last-child { grid-column: span 2; }
 }
@@ -727,3 +728,10 @@ textarea.control { min-height: 6rem; resize: vertical; line-height: 1.45; }
 .icon-grid button svg { width: 1.2rem; height: 1.2rem; }
 .list:has(.icon-grid) { overflow: visible; }
 .icon-grid.up { top: auto; bottom: calc(100% + .4rem); }
+
+/* iPhone: Safari acerca la página al tocar un campo con letra menor a 16px y la deja corrida. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+@media (pointer: coarse), (max-width: 900px) {
+  input:not(.big), select, textarea { font-size: 16px; }
+}
+.row .control.grow { min-width: 0; }
