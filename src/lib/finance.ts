@@ -3,13 +3,26 @@ import { isCreditType, isIncomeKind } from './types'
 import { addMonths, compact, dateInMonth, round, sameMonth, startOfMonth, uid } from './money'
 import { parseMessage } from './parser'
 
-/** Mes que cubre un pago hecho en `date` para algo que vence el día `dueDay` (como en el iPhone). */
+/** Días de gracia: un pago hecho hasta estos días después de la fecha límite sigue contando para ese mes. */
+export const GRACE_DAYS = 5
+const DAY = 86_400_000
+
+/**
+ * Mes que cubre un pago hecho en `date` para algo que vence el día `dueDay`: la próxima fecha
+ * límite (pagar antes cuenta para ese mes), salvo que se pague pocos días tarde, que cuenta para
+ * el mes que vencía. Ej. vence el 1 y se paga el 30 del mes anterior → ese mes; vence el 10 y se
+ * paga el 12 → ese mismo mes; vence el 20 y se paga el 3 del mes siguiente → el mes siguiente.
+ */
 export function coveredMonth(dueDay: number, date: number) {
   const month = startOfMonth(date)
   if (dueDay <= 0) return month
+  const day = new Date(date)
+  day.setHours(0, 0, 0, 0)
   const dues = [-1, 0, 1].map((n) => dateInMonth(addMonths(month, n), dueDay))
-  const nearest = dues.reduce((best, d) => (Math.abs(d - date) < Math.abs(best - date) ? d : best))
-  return startOfMonth(nearest)
+  const prev = dues.filter((d) => d <= day.getTime()).pop()
+  const next = dues.find((d) => d >= day.getTime())!
+  if (prev !== undefined && prev !== next && Math.round((day.getTime() - prev) / DAY) <= GRACE_DAYS) return startOfMonth(prev)
+  return startOfMonth(next)
 }
 
 export interface Payment {

@@ -6,7 +6,7 @@ import { isIncomeKind, movementKindLabel, sourceLabel } from '../lib/types'
 import {
   computeGmf, emptyOps, gmfApplies, newCommitment, newMovement, reimbursementMovement, syncReimbursement,
 } from '../lib/finance'
-import { addMonths, fromInputDate, money, round, toInputDate } from '../lib/money'
+import { addMonths, compact, fromInputDate, money, round, startOfMonth, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
 import { Dropdown, MoneyInput, Segmented, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
 import { CommitmentForm } from './CommitmentForm'
@@ -126,6 +126,24 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
     const s = ledger.suggestedAmount(c)
     setDrafts((ds) => [...ds, { key: newKey(), commitmentId: c.id, amount: typed ?? (s > 0 ? s : null), reimbursed: false }])
     if (accountChoice === 'none' && c.accountId) setAccountChoice(c.accountId)
+  }
+
+  // Un gasto que parece ser el pago de un compromiso (mismo valor o el nombre en la descripción).
+  const looksLike = useMemo(() => {
+    if (kind !== 'expense' || isHistory || base?.financedCommitmentId || !(amount ?? 0)) return []
+    const text = compact(note)
+    const month = startOfMonth(date)
+    return ledger.commitments
+      .filter((c) => ledger.isOpen(c) && !isIncomeKind(c.kind) &&
+        (ledger.suggestedAmount(c) === amount || (text.length >= 3 && compact(c.name).length >= 3 && (text.includes(compact(c.name)) || compact(c.name).includes(text)))))
+      .sort((a, b) => Number(ledger.isPaid(a, month)) - Number(ledger.isPaid(b, month)))
+      .slice(0, 3)
+  }, [kind, isHistory, base, amount, note, date, ledger])
+
+  const markAsPayment = (c: Commitment) => {
+    setKind('payment')
+    if (categoryId && ledger.category(categoryId)?.kind !== 'expense') setCategoryId(null)
+    setDrafts([{ key: newKey(), commitmentId: c.id, amount: amount ?? ledger.suggestedAmount(c), reimbursed: false }])
   }
 
   const chooseCard = (cardId: string) => {
@@ -254,6 +272,19 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
             <input className="control" type="date" value={toInputDate(date)} onChange={(e) => e.target.value && setDate(fromInputDate(e.target.value, date))} />
           </label>
         </div>
+
+        {looksLike.length > 0 && (
+          <div className="callout info" style={{ display: 'grid', gap: '.5rem' }}>
+            <span>¿Es el pago de un compromiso? Márcalo para que cuente como pagado y se descuente de lo que falta pagar.</span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '.4rem' }}>
+              {looksLike.map((c) => (
+                <button key={c.id} type="button" className="btn sm" onClick={() => markAsPayment(c)}>
+                  <CheckCircle2 /> Pago de {c.name}{c.person ? ` · ${c.person}` : ''}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {usesAllocations && (
           <div className="form-section">
