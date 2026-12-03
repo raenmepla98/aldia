@@ -1,6 +1,8 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, type Auth } from 'firebase/auth'
-import { getFirestore, type Firestore } from 'firebase/firestore'
+import {
+  initializeFirestore, memoryLocalCache, persistentLocalCache, persistentMultipleTabManager, type Firestore,
+} from 'firebase/firestore'
 
 const env = import.meta.env
 const config = {
@@ -23,6 +25,19 @@ export function firebase() {
   if (!isFirebaseConfigured) throw new Error('Firebase no está configurado')
   app ??= initializeApp(config)
   auth ??= getAuth(app)
-  db ??= getFirestore(app)
+  db ??= initializeFirestore(app, { localCache: localCache() })
   return { app, auth, db }
+}
+
+/**
+ * Caché en el navegador (IndexedDB): al abrir la app los datos salen de inmediato del caché y de Firebase
+ * solo llegan los cambios. También permite ver y registrar sin conexión; se sincroniza al volver.
+ */
+function localCache() {
+  try {
+    return persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+  } catch {
+    // Navegación privada o navegadores sin IndexedDB.
+    return memoryLocalCache()
+  }
 }

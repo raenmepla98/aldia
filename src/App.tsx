@@ -1,27 +1,39 @@
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { useAuth } from './data/auth'
 import { DataProvider } from './data/data'
 import { SheetsProvider } from './components/sheets'
 import { Shell } from './components/Shell'
 import { LogoMark, Spinner } from './components/ui'
-import { LoginPage } from './pages/Login'
-import { HomePage } from './pages/Home'
-import { MovementsPage } from './pages/Movements'
-import { CommitmentListPage, CommitmentsPage } from './pages/Commitments'
-import { AccountsPage } from './pages/Accounts'
-import { SettingsPage } from './pages/Settings'
+
+// Cada sección se descarga solo cuando se abre.
+const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })))
+const HomePage = lazy(() => import('./pages/Home').then((m) => ({ default: m.HomePage })))
+const MovementsPage = lazy(() => import('./pages/Movements').then((m) => ({ default: m.MovementsPage })))
+const CommitmentsPage = lazy(() => import('./pages/Commitments').then((m) => ({ default: m.CommitmentsPage })))
+const CommitmentListPage = lazy(() => import('./pages/Commitments').then((m) => ({ default: m.CommitmentListPage })))
+const AccountsPage = lazy(() => import('./pages/Accounts').then((m) => ({ default: m.AccountsPage })))
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })))
+
+function Splash() {
+  return (
+    <div className="splash">
+      <LogoMark />
+      <Spinner />
+    </div>
+  )
+}
 
 export default function App() {
   const { user, ready } = useAuth()
-  if (!ready) {
+  if (!ready) return <Splash />
+  if (!user) {
     return (
-      <div className="splash">
-        <LogoMark />
-        <Spinner />
-      </div>
+      <Suspense fallback={<Splash />}>
+        <LoginPage />
+      </Suspense>
     )
   }
-  if (!user) return <LoginPage />
   return (
     <DataProvider key={user.uid}>
       <BrowserRouter>
