@@ -135,17 +135,17 @@ export function CommitmentListPage() {
         )}
       </PageHead>
       {query ? (
-        <div className="card" style={{ padding: '1rem', marginBottom: '1rem', display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '1rem' }}>
-          <span style={{ color: 'var(--muted)', fontSize: '.88rem' }}>{count} {key === 'por-pagar' ? 'por pagar' : 'por cobrar'}</span>
-          <strong style={{ fontSize: '1.4rem' }}><AnimatedMoney value={monthlySum(ledger, items)} /></strong>
+        <div className="card query-total">
+          <span>{count} {key === 'por-pagar' ? 'por pagar' : 'por cobrar'}</span>
+          <strong className="num"><AnimatedMoney value={monthlySum(ledger, items)} /></strong>
         </div>
       ) : (
         <div className="card" style={{ padding: '1rem', marginBottom: '1rem', display: 'grid', gap: '.8rem' }}>
           <Segmented layoutId="total-mode" value={mode} onChange={setMode}
             options={[{ value: 'monthly', label: 'Al mes' }, { value: 'remaining', label: 'Lo que falta' }]} />
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-            <span style={{ color: 'var(--muted)', fontSize: '.88rem' }}>{mode === 'monthly' ? 'Total al mes (solo lo abierto)' : 'Total que falta'}</span>
-            <strong style={{ fontSize: '1.4rem' }}><AnimatedMoney value={total} /></strong>
+          <div className="query-total-row">
+            <span>{mode === 'monthly' ? 'Total al mes (solo lo abierto)' : 'Total que falta'}</span>
+            <strong className="num"><AnimatedMoney value={total} /></strong>
           </div>
         </div>
       )}

@@ -790,3 +790,19 @@ input[type='date'].control::-webkit-datetime-edit { padding: 0; }
 .row-more svg { width: 1.1rem; height: 1.1rem; }
 .row-menu-list { z-index: 70; max-height: none; }
 .menu-list button.danger, .menu-list button.danger svg { color: var(--red); }
+
+/* ---------- Cifras: nunca partirlas; el texto de al lado es el que se ajusta ---------- */
+.section-head .title { flex: 1 1 auto; }
+.section-head .total { flex: none; white-space: nowrap; }
+.row .amount, .row .hint, .row .pill, .stat .value, .preview-total { white-space: nowrap; }
+.query-total, .query-total-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.query-total { padding: 1rem; margin-bottom: 1rem; }
+.query-total > span, .query-total-row > span { min-width: 0; color: var(--muted); font-size: .88rem; }
+.query-total > strong, .query-total-row > strong { flex: none; font-size: 1.4rem; white-space: nowrap; }
+@media (max-width: 480px) {
+  .query-total > strong, .query-total-row > strong { font-size: 1.2rem; }
+  .section-head .total { font-size: .8rem; }
+  /* En celular la línea de detalle puede ocupar dos renglones en vez de cortarse. */
+  .row .sub { display: -webkit-box; white-space: normal; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .row .amount { font-size: .95rem; }
+}
