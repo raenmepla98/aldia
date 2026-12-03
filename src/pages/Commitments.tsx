@@ -118,7 +118,8 @@ export function CommitmentListPage() {
   } else {
     const g = commitmentGroups(ledger).find((x) => x.key === key)
     title = g?.title ?? 'Compromisos'
-    items = g?.items ?? []
+    // Como en la lista principal: lo terminado o inactivo no aparece.
+    items = (g?.items ?? []).filter((c) => ledger.isOpen(c))
   }
   items = sortCommitments(ledger, items, month)
   const total = mode === 'monthly' ? monthlySum(ledger, items) : remainingSum(ledger, items)

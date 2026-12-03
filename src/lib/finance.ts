@@ -3,7 +3,14 @@ import { isCreditType, isIncomeKind } from './types'
 import { addMonths, compact, dateInMonth, round, sameMonth, startOfMonth, uid } from './money'
 import { parseMessage } from './parser'
 
-const GRACE_DAYS = 5
+/** Mes que cubre un pago hecho en `date` para algo que vence el día `dueDay` (como en el iPhone). */
+export function coveredMonth(dueDay: number, date: number) {
+  const month = startOfMonth(date)
+  if (dueDay <= 0) return month
+  const dues = [-1, 0, 1].map((n) => dateInMonth(addMonths(month, n), dueDay))
+  const nearest = dues.reduce((best, d) => (Math.abs(d - date) < Math.abs(best - date) ? d : best))
+  return startOfMonth(nearest)
+}
 
 export interface Payment {
   amount: number
@@ -150,36 +157,14 @@ export class Ledger {
   private coveredCache = new Map<string, number[]>()
 
   /**
-   * Meses con pago. Cada pago cuenta para la próxima fecha límite (la del mismo día o la siguiente):
-   * pagar el 30 de nov algo que vence el 1 de dic cubre diciembre; pagar el 30 de nov algo que vence
-   * el 30 cubre noviembre. Si ese mes ya estaba cubierto, el pago va al mes anterior pendiente
-   * (pago atrasado) o, si no, al siguiente (pago adelantado). Un pago hasta 5 días tarde aún cuenta
-   * para el mes que vencía.
+   * Meses con pago, igual que en la app de iPhone: cada pago cuenta para la fecha de pago más
+   * cercana (la del mes anterior, la del mismo mes o la del siguiente). Si Tatiana paga el 30/nov
+   * lo del día 10, cubre diciembre; si paga tarde el 12/dic, también cubre diciembre.
    */
   coveredMonths(c: Commitment): number[] {
     const cached = this.coveredCache.get(c.id)
     if (cached) return cached
-    const payments = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
-    const day = c.dueDay > 0 ? c.dueDay : new Date(c.startDate).getDate()
-    const covered = new Set<number>()
-    const first = payments[0] ? startOfMonth(payments[0].movement.date) : Infinity
-    const earliest = Math.min(startOfMonth(c.startDate), first)
-    for (const p of payments) {
-      const d = new Date(p.movement.date)
-      const month = startOfMonth(p.movement.date)
-      const deadline = new Date(dateInMonth(month, day)).getDate()
-      let target = d.getDate() <= deadline ? month : addMonths(month, 1)
-      // Pocos días tarde (ej. vence el 1 y se paga el 2): sigue contando para ese mes.
-      const late = d.getDate() - deadline
-      if (late > 0 && late <= GRACE_DAYS && month >= startOfMonth(c.startDate) && !covered.has(month)) target = month
-      if (covered.has(target)) {
-        const prev = addMonths(target, -1)
-        if (prev >= earliest && !covered.has(prev)) target = prev
-        else while (covered.has(target)) target = addMonths(target, 1)
-      }
-      covered.add(target)
-    }
-    const result = [...covered]
+    const result = [...new Set((this.paymentsMap.get(c.id) ?? []).map((p) => coveredMonth(c.dueDay, p.movement.date)))]
     this.coveredCache.set(c.id, result)
     return result
   }
@@ -345,7 +330,11 @@ export function removePayment(m: Movement, commitmentId: string): Ops {
 /** Crea o actualiza el "Me deben" vinculado según `reimbursedBy`. Devuelve el compromiso actualizado. */
 export function syncReimbursement(ledger: Ledger, c: Commitment, ops: Ops): Commitment {
   // El "Me deben" vinculado no manda: se actualiza desde su compromiso.
-  if (isIncomeKind(c.kind) && c.pairId) return c
+  if (isIncomeKind(c.kind)) {
+    // Solo se desvincula si este compromiso era el que paga y se cambió a "Me deben".
+    const before = ledger.commitment(c.id)
+    if (!before || isIncomeKind(before.kind)) return c
+  }
   const existing = ledger.paired(c)
   if (!c.reimbursedBy || isIncomeKind(c.kind)) {
     if (existing) {
