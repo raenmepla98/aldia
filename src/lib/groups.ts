@@ -45,7 +45,7 @@ export function monthTotals(ledger: Ledger, month: number) {
   const cardLimit = ledger.creditCards.reduce((s, a) => s + a.creditLimit, 0)
   const active = ledger.commitments.filter((c) => ledger.isOpen(c))
   const owedToMe = active.filter((c) => isIncomeKind(c.kind)).reduce((s, c) => s + ledger.outstanding(c), 0)
-  const iOwe = active.filter((c) => c.kind === 'iOwe' || c.kind === 'installments').reduce((s, c) => s + (ledger.remainingAmount(c) ?? 0), 0)
+  const iOwe = active.filter((c) => c.kind === 'iOwe' || c.kind === 'installments').reduce((s, c) => s + ledger.outstanding(c), 0)
   return {
     toPay, toCollect, toPayTotal: sum(toPay), toCollectTotal: sum(toCollect),
     cash, cardDebt, cardLimit, owedToMe, iOwe,

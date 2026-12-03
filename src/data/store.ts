@@ -75,15 +75,17 @@ export class FirestoreStore implements Store {
   subscribe(cb: (d: Data) => void) {
     const data = emptyData()
     const loaded = new Set<CollectionName>()
-    let seeded = false
+    let firstLoad = true
     const unsubs: Unsubscribe[] = COLLECTIONS.map((col) =>
       onSnapshot(collection(this.db, 'users', this.uid, col), (snap) => {
         data[col] = snap.docs.map((d) => ({ ...d.data(), id: d.id })) as never
         loaded.add(col)
         if (loaded.size < COLLECTIONS.length) return
-        if (!seeded && data.categories.length === 0 && data.accounts.length === 0) {
+        const isFirst = firstLoad
+        firstLoad = false
+        // Solo en la primera carga: si quedan vacíos después (p. ej. al importar), no se vuelve a sembrar.
+        if (isFirst && data.categories.length === 0 && data.accounts.length === 0) {
           // Usuario nuevo: categorías y cuenta de efectivo iniciales.
-          seeded = true
           const s = seedData()
           void this.commit({
             set: [

@@ -35,7 +35,7 @@ export function HomePage() {
   for (const m of monthMovements) {
     if (m.kind !== 'expense' && m.kind !== 'payment') continue
     if (ledger.isFinanced(m)) continue
-    const key = ledger.categoryOf(m)?.id ?? ''
+    const key = ledger.categoryOf(m)?.id ?? (m.kind === 'payment' ? 'payments' : '')
     byCategory.set(key, (byCategory.get(key) ?? 0) + m.amount)
   }
   const topCategories = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
@@ -137,9 +137,9 @@ export function HomePage() {
                   const cat = ledger.category(id)
                   return (
                     <div className="row" key={id || 'none'}>
-                      <span className="row-icon"><CategoryIcon name={cat?.icon} /></span>
+                      <span className="row-icon"><CategoryIcon name={cat?.icon ?? (id === 'payments' ? 'credit-card' : undefined)} /></span>
                       <span className="grow">
-                        <div className="title">{cat?.name ?? 'Sin categoría'}</div>
+                        <div className="title">{cat?.name ?? (id === 'payments' ? 'Pagos de compromisos' : 'Sin categoría')}</div>
                         <Progress value={value / maxCat} />
                       </span>
                       <span className="amount">{money(value)}</span>

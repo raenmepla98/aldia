@@ -3,6 +3,8 @@ import { AnimatePresence, animate, motion, useMotionValue, useTransform } from '
 import {
   ArrowDownCircle, Banknote, BookOpen, Car, CheckCircle2, CircleEllipsis, Clapperboard, CreditCard, HeartPulse,
   Home, Laptop, PlusCircle, ShoppingBag, ShoppingCart, Tag, UserCheck, Users, Utensils, X, XCircle, Zap,
+  Baby, Briefcase, Bus, Coffee, Droplets, Dumbbell, Flame, Fuel, Gamepad2, Gift, GraduationCap, Music, PawPrint,
+  PiggyBank, Pill, Plane, Scissors, Shirt, Smartphone, TrendingUp, Wifi, Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { formatDigits, money } from '../lib/money'
@@ -267,11 +269,52 @@ export const categoryIcons: Record<string, LucideIcon> = {
   clapperboard: Clapperboard, 'shopping-bag': ShoppingBag, 'book-open': BookOpen, users: Users, laptop: Laptop,
   'credit-card': CreditCard, 'circle-ellipsis': CircleEllipsis, banknote: Banknote, 'arrow-down-circle': ArrowDownCircle,
   tag: Tag, 'user-check': UserCheck, 'plus-circle': PlusCircle,
+  fuel: Fuel, bus: Bus, plane: Plane, coffee: Coffee, shirt: Shirt, gift: Gift, 'paw-print': PawPrint, baby: Baby,
+  dumbbell: Dumbbell, pill: Pill, 'graduation-cap': GraduationCap, smartphone: Smartphone, wifi: Wifi,
+  droplets: Droplets, flame: Flame, wrench: Wrench, scissors: Scissors, 'gamepad-2': Gamepad2, music: Music,
+  briefcase: Briefcase, 'piggy-bank': PiggyBank, 'trending-up': TrendingUp,
 }
 
 export function CategoryIcon({ name }: { name?: string }) {
   const Icon = (name && categoryIcons[name]) || Tag
   return <Icon />
+}
+
+/** Botón con el ícono actual; al tocarlo muestra la cuadrícula de íconos para elegir. */
+export function IconPicker({ value, onChange, className = 'row-icon', up }: { value: string; onChange: (icon: string) => void; className?: string; up?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDoc = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false)
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
+    document.addEventListener('mousedown', onDoc)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+  return (
+    <div className="icon-picker" ref={ref}>
+      <button type="button" className={`${className} icon-choice`} aria-label="Cambiar ícono" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <CategoryIcon name={value} />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div className={`icon-grid${up ? ' up' : ''}`} role="listbox" aria-label="Íconos"
+            initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.97 }} transition={{ duration: 0.15 }}>
+            {Object.entries(categoryIcons).map(([key, Icon]) => (
+              <button key={key} type="button" role="option" aria-selected={key === value} aria-label={key}
+                className={key === value ? 'on' : ''} onClick={() => { onChange(key); setOpen(false) }}>
+                <Icon />
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
 }
 
 /** Lista con entrada animada de cada fila. */

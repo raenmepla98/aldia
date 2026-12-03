@@ -700,3 +700,30 @@ textarea.control { min-height: 6rem; resize: vertical; line-height: 1.45; }
 .sidebar .sidebar-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, .1); }
 .sidebar .grow { flex: 1; }
 @media (max-width: 900px) { .head-actions .hide-mobile { display: none; } }
+
+/* Selector de íconos */
+.icon-picker { position: relative; flex: 0 0 auto; }
+.icon-choice { border: 1px solid transparent; cursor: pointer; transition: border-color .15s ease, transform .1s ease; }
+.icon-choice:hover { border-color: var(--accent); }
+.icon-choice:active { transform: scale(.95); }
+.btn.icon-only { width: 2.75rem; padding: 0; }
+.icon-grid {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + .4rem);
+  left: 0;
+  display: grid;
+  grid-template-columns: repeat(6, 2.5rem);
+  gap: .3rem;
+  padding: .55rem;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+.icon-grid button { display: grid; width: 2.5rem; height: 2.5rem; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); }
+.icon-grid button:hover { background: var(--surface-2); }
+.icon-grid button.on { background: var(--brand); color: #fff; }
+.icon-grid button svg { width: 1.2rem; height: 1.2rem; }
+.list:has(.icon-grid) { overflow: visible; }
+.icon-grid.up { top: auto; bottom: calc(100% + .4rem); }
