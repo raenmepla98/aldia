@@ -77,11 +77,11 @@ export function HomePage() {
           <div className="hero-grid">
             <div className="hero-tile warn">
               <div className="label"><ArrowUpRight /> Deudas{isCurrent ? '' : ' (mes)'}</div>
-              <div className="value"><AnimatedMoney value={t.personalPayTotal} /></div>
+              <div className="value"><AnimatedMoney value={t.toPayTotal} /></div>
             </div>
             <div className="hero-tile">
               <div className="label"><ArrowDownLeft /> Préstamos</div>
-              <div className="value"><AnimatedMoney value={t.personalCollectTotal} /></div>
+              <div className="value"><AnimatedMoney value={t.toCollectTotal} /></div>
             </div>
             <div className="hero-tile">
               <div className="label"><CalendarCheck /> Utilidad estimada a fin de mes</div>
@@ -94,7 +94,7 @@ export function HomePage() {
       <div className="stats" style={{ margin: '1rem 0 1.4rem' }}>
         <Stat icon={TrendingUp} label="Ingresos del mes" value={income} color="var(--green)" loading={loading} />
         <Stat icon={TrendingDown} label="Gastos y pagos" value={spent} color="var(--red)" loading={loading} />
-        <Stat icon={CreditCard} label="Deuda personal neta" value={t.personalDebt} loading={loading} wide />
+        <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} wide />
         <Stat icon={HandCoins} label="Préstamos pendientes / Deudas en cuotas" value={t.owedToMe} extra={t.iOwe} loading={loading} wide />
       </div>
 

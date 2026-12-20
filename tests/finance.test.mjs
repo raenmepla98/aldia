@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 globalThis.localStorage = { getItem: () => null, setItem: () => {} }
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 try {
-  const { Ledger, newAccount, newCommitment, newMovement } = await server.ssrLoadModule('/src/lib/finance.ts')
+  const { Ledger, newAccount, newCommitment, newMovement, syncReimbursement, emptyOps } = await server.ssrLoadModule('/src/lib/finance.ts')
   const { monthTotals } = await server.ssrLoadModule('/src/lib/groups.ts')
   const month = new Date(2026, 11, 1).getTime()
   const date = new Date(2026, 11, 12).getTime()
@@ -24,7 +24,7 @@ try {
     assert.equal(ledger.personalAmount(payment), 0)
     assert.equal(ledger.personalAmount(refund), 0)
     assert.equal(monthTotals(ledger, month).endOfMonth, 500)
-    assert.equal(monthTotals(ledger, month).personalDebt, 0)
+    assert.equal(monthTotals(ledger, month).toCollectTotal, 0)
   })
 
   test('future commitments do not reduce current utility', () => {
@@ -32,7 +32,36 @@ try {
     const expense = newMovement('expense', 700, date)
     const ledger = data([], [future], [expense])
     assert.equal(monthTotals(ledger, month).endOfMonth, -700)
-    assert.equal(monthTotals(ledger, month).toPay.length, 0)
+    assert.equal(monthTotals(ledger, month).endOfMonth, -700)
+  })
+
+  test('paying a purchase does not mark a separate loan as collected', () => {
+    const purchase = newCommitment({ kind: 'installments', amount: 227, dueDay: 12, startDate: date })
+    const loan = newCommitment({ kind: 'owedToMe', amount: 227, dueDay: 12, startDate: date })
+    const payment = { ...newMovement('payment', 227, date), allocations: [{ commitmentId: purchase.id, amount: 227 }] }
+    const totals = monthTotals(data([], [purchase, loan], [payment]), month)
+    assert.equal(totals.toPayTotal, 0)
+    assert.equal(totals.toCollectTotal, 227)
+    assert.equal(totals.endOfMonth, -227)
+  })
+
+  test('third-party purchase creates a pending loan without affecting utility', () => {
+    const purchase = newCommitment({ kind: 'installments', amount: 227, dueDay: 12, startDate: date, reimbursedBy: 'Ana' })
+    const ops = emptyOps()
+    const linkedPurchase = syncReimbursement(data([], [], []), purchase, ops)
+    const loan = ops.set.find((op) => op.col === 'commitments').item
+    assert.equal(loan.kind, 'owedToMe')
+    assert.equal(loan.pairId, linkedPurchase.pairId)
+    const totals = monthTotals(data([], [linkedPurchase, loan], []), month)
+    assert.equal(totals.toCollectTotal, 227)
+    assert.equal(totals.toPayTotal, 227)
+    assert.equal(totals.endOfMonth, 0)
+  })
+
+  test('loan repayments are not profit', () => {
+    const loan = newCommitment({ kind: 'owedToMe', amount: 227, dueDay: 12, startDate: date })
+    const receipt = { ...newMovement('income', 227, date), allocations: [{ commitmentId: loan.id, amount: 227 }] }
+    assert.equal(monthTotals(data([], [loan], [receipt]), month).endOfMonth, 0)
   })
 
   test('mixed payments retain the personal portion', () => {

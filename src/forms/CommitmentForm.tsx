@@ -96,14 +96,10 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
       ops.set.push({ col: 'commitments', item: c })
 
       if (!commitment) {
-        // El "Me deben" vinculado recién creado (o actualizado) en este mismo lote.
-        const pair = c.pairId ? ops.set.find((o) => o.col === 'commitments' && o.item.id !== c.id && (o.item as Commitment).pairId === c.pairId)?.item as Commitment | undefined : undefined
         const suggested = c.amount > 0 ? c.amount : estimated ?? 0
         if (usesInstallments && paidBefore > 0 && suggested > 0) {
           for (const when of paidDates) {
             ops.set.push({ col: 'movements', item: historyMovement(c, suggested, when) })
-            // Si lo paga otra persona, esas cuotas ya te las cubrió.
-            if (pair) ops.set.push({ col: 'movements', item: historyMovement(pair, suggested, when) })
           }
         } else if (isDebtKind(kind) && (paidBeforeAmount ?? 0) > 0) {
           ops.set.push({ col: 'movements', item: historyMovement(c, paidBeforeAmount!, addMonths(dueDate, -1)) })
@@ -238,7 +234,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <h3>¿Quién lo paga?</h3>
             <ToggleRow label="Lo paga otra persona" on={reimburse} onChange={setReimburse} />
             {reimburse && <input className="control" placeholder="¿Quién? (ej. Mamá, Tatiana)" value={reimbursedBy} onChange={(e) => setReimbursedBy(e.target.value)} />}
-            <p className="form-note">Crea un "Me deben" vinculado con las mismas cuotas. Al pagar puedes marcar que ya te lo devolvió.</p>
+            <p className="form-note">Crea un préstamo por cobrar vinculado con las mismas cuotas. La utilidad excluye esos importes. Registra el ingreso cuando recibas el dinero.</p>
           </div>
         )}
 

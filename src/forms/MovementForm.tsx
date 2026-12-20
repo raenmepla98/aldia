@@ -434,6 +434,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
                     onChange={(e) => e.target.value && setFirstPayment(pickDate(e.target.value, firstPayment, {}))} />
                 </label>
                 <ToggleRow label="Me la paga otra persona" on={financeReimburse} onChange={setFinanceReimburse} />
+                {financeReimburse && <p className="form-note">Se creará un préstamo por cobrar. El dinero se registra en tu cuenta cuando lo recibas y no cuenta como utilidad.</p>}
                 {financeReimburse && <input className="control" placeholder="¿Quién? (ej. Mamá)" value={financeReimbursedBy} onChange={(e) => setFinanceReimbursedBy(e.target.value)} />}
                 <p className="form-note">
                   Se crea en Compras a cuotas y usa cupo de la tarjeta. En los gastos del mes cuentan las cuotas que pagas, no la compra completa.
