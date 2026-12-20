@@ -14,7 +14,8 @@ export interface ReconciliationPlan {
   updates: Update[]
   links: Link[]
   purchases: NewItem[]
-  paymentCorrections?: { id: string; expectedAmount: number; sourceAccountId: string; destinationAccountId: string; amount: number }[]
+  paymentCorrections?: { id: string; expectedAmount: number; sourceAccountId: string; destinationAccountId: string; amount: number;
+    allocationEdits?: { commitmentId: string; expectedAmount: number; amount: number | null }[] }[]
   preserveBalances?: boolean
   retireImportedCharges?: boolean
   limits: { id: string; name: string; creditLimit: number; billingDay: number; paymentDay: number; statementAmount: number }[]
@@ -107,10 +108,23 @@ export function prepareReconciliation(raw: unknown, ledger: Ledger): { title: st
       fail('El pago cambió o no coincide con el archivo. Revisa el movimiento antes de corregirlo.')
     }
     checkAccount(correction.destinationAccountId)
-    const allocated = m!.allocations.reduce((sum, a) => sum + a.amount, 0)
+    let allocations = [...m!.allocations]
+    for (const edit of correction.allocationEdits ?? []) {
+      const matches = allocations.filter((a) => a.commitmentId === edit.commitmentId)
+      if (matches.length !== 1 || matches[0].amount !== edit.expectedAmount ||
+        (edit.amount !== null && (!positive(edit.amount) || edit.amount <= 0))) {
+        fail('Una cuota vinculada cambió. Revisa el pago antes de aplicar.')
+      }
+      const name = ledger.commitment(edit.commitmentId)?.name ?? edit.commitmentId
+      allocations = edit.amount === null ? allocations.filter((a) => a.commitmentId !== edit.commitmentId)
+        : allocations.map((a) => a.commitmentId === edit.commitmentId ? { ...a, amount: edit.amount! } : a)
+      lines.push(edit.amount === null ? `Desvincular ${name} de este pago (${money(edit.expectedAmount)}).`
+        : `Cuota de ${name}: ${money(edit.expectedAmount)} → ${money(edit.amount)}.`)
+    }
+    const allocated = allocations.reduce((sum, a) => sum + a.amount, 0)
     const remainder = round(correction.amount - allocated, 2)
     if (remainder < 0) fail('El pago indicado es menor que las cuotas vinculadas.')
-    const updated: Movement = { ...m!, amount: correction.amount, needsReview: remainder > 0 || m!.needsReview,
+    const updated: Movement = { ...m!, allocations, amount: correction.amount, needsReview: remainder > 0 || m!.needsReview,
       cardCharges: remainder > 0 ? [{ name: 'Diferencia por identificar', amount: remainder }] : [] }
     ops.set.push({ col: 'movements', item: updated })
     lines.push(`Pago ${toInputDate(m!.date)} · ${ledger.displayName(ledger.account(m!.destinationAccountId))}: ${money(m!.amount)} → ${money(correction.amount)}. Diferencia sin identificar ${money(remainder)}.`)
