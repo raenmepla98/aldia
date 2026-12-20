@@ -6,8 +6,9 @@ import { deleteCommitmentOps, emptyOps, historyMovement, newCommitment, removePa
 import { addMonths, dateInMonth, money, pickDate, round, shortDate, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
 import { InstallmentFields } from '../components/InstallmentFields'
+import { NumberField } from '../components/NumberField'
 import { useSheets } from '../components/sheets'
-import { MoneyInput, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
+import { MoneyInput, Sheet, Spinner, ToggleRow, useToast } from '../components/ui'
 
 export interface CommitmentFormProps {
   open?: boolean
@@ -67,14 +68,14 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   const isLinked = !!current && isIncomeKind(current.kind) && !!current.pairId
   const usesInstallments = kind === 'installments' || hasInstallments
   const usesTotal = kind === 'installments' || isDebtKind(kind)
-  const estimated = !amount && totalAmount && usesInstallments ? round(totalAmount / totalInstallments) : null
+  const estimated = !amount && totalAmount && usesInstallments && totalInstallments > 0 ? round(totalAmount / totalInstallments) : null
   const income = isIncomeKind(kind)
   const dueDay = new Date(dueDate).getDate()
   // Cuotas ya pagadas: los meses anteriores a la fecha límite (ej. 30 dic con 3 pagadas → 30 sep, 30 oct, 30 nov).
   const paidDates = commitment || !usesInstallments || paidBefore <= 0 ? []
     : Array.from({ length: paidBefore }, (_, i) => dateInMonth(addMonths(dueDate, i - paidBefore), dueDay))
   const fullInstallment = amount || estimated || 0
-  const canSave = (!reimburse || income || (!!reimbursedBy.trim() && (!partialShare || (!!share && share > 0 && share <= fullInstallment)))) &&
+  const canSave = (!usesInstallments || totalInstallments >= 1) && (!reimburse || income || (!!reimbursedBy.trim() && (!partialShare || (!!share && share > 0 && share <= fullInstallment)))) &&
     interest >= 0 && interest <= fullInstallment && name.trim().length > 0 && ((amount ?? 0) > 0 || (totalAmount ?? 0) > 0)
 
   async function save() {
@@ -172,14 +173,14 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <>
               <label className="field"><span>Valor mensual</span><MoneyInput value={amount} onChange={setAmount} /></label>
               <ToggleRow label="Tiene número de cuotas" on={hasInstallments} onChange={setHasInstallments} />
-              {hasInstallments && <div className="field-row"><span>Número de cuotas</span><Stepper value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>}
+              {hasInstallments && <div className="field-row"><span>Número de cuotas</span><NumberField value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>}
             </>
           )}
           {kind === 'installments' && (
             <>
               <label className="field"><span>Valor total de la compra</span><MoneyInput value={totalAmount} onChange={setTotalAmount} /></label>
-              <div className="field-row"><span>Número de cuotas</span><Stepper value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>
-              <InstallmentFields total={amount} interest={interest} estimatedPrincipal={totalAmount ? round(totalAmount / totalInstallments) : null}
+              <div className="field-row"><span>Número de cuotas</span><NumberField value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>
+              <InstallmentFields total={amount} interest={interest} estimatedPrincipal={totalAmount && totalInstallments > 0 ? round(totalAmount / totalInstallments) : null}
                 onTotal={setAmount} onInterest={setInterest} />
             </>
           )}
@@ -187,7 +188,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <>
               <label className="field"><span>Monto total</span><MoneyInput value={totalAmount} onChange={setTotalAmount} /></label>
               <ToggleRow label="Se paga en cuotas" on={hasInstallments} onChange={setHasInstallments} />
-              {hasInstallments && <div className="field-row"><span>Número de cuotas</span><Stepper value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>}
+              {hasInstallments && <div className="field-row"><span>Número de cuotas</span><NumberField value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>}
               <label className="field"><span>{hasInstallments ? 'Valor de la cuota' : 'Pago mensual (opcional)'}</span><MoneyInput value={amount} onChange={setAmount} /></label>
             </>
           )}
@@ -212,7 +213,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         {!commitment && usesInstallments && (
           <div className="form-section">
             <h3>¿Ya habías pagado algo?</h3>
-            <div className="field-row"><span>Cuotas ya pagadas</span><Stepper value={paidBefore} min={0} max={totalInstallments} onChange={setPaidBefore} /></div>
+            <div className="field-row"><span>Cuotas ya pagadas</span><NumberField value={paidBefore} min={0} max={totalInstallments} onChange={setPaidBefore} /></div>
             {paidDates.length > 0 && (
               <div className="callout info">
                 <span>Pagadas: <strong>{paidDates.map(shortDate).join(', ')}</strong>. Próximo pago: <strong>{shortDate(dueDate)}</strong>.</span>

@@ -1,7 +1,7 @@
-import type { Commitment } from './types'
-import { emptyOps, newCommitment, type Ledger, type Ops } from './finance'
+import type { Account, Commitment, Movement } from './types'
+import { emptyOps, newCommitment, Ledger, type Ops } from './finance'
 import { isIncomeKind } from './types'
-import { money, toInputDate } from './money'
+import { money, round, toInputDate } from './money'
 
 type Changes = Partial<Pick<Commitment, 'amount' | 'totalAmount' | 'totalInstallments' | 'dueDay' |
   'startDate' | 'creditAccountId' | 'installmentInterest' | 'isActive'>>
@@ -14,6 +14,9 @@ export interface ReconciliationPlan {
   updates: Update[]
   links: Link[]
   purchases: NewItem[]
+  paymentCorrections?: { id: string; expectedAmount: number; sourceAccountId: string; destinationAccountId: string; amount: number }[]
+  preserveBalances?: boolean
+  retireImportedCharges?: boolean
   limits: { id: string; name: string; creditLimit: number; billingDay: number; paymentDay: number; statementAmount: number }[]
 }
 
@@ -96,5 +99,49 @@ export function prepareReconciliation(raw: unknown, ledger: Ledger): { title: st
     lines.push(`${ledger.displayName(a)} · cupo ${l.creditLimit}, corte ${l.billingDay}, pago ${l.paymentDay}, extracto ${l.statementAmount}`)
   }
   for (const c of staged.values()) ops.set.push({ col: 'commitments', item: c })
+  for (const correction of p.paymentCorrections ?? []) {
+    const m = ledger.movements.find((x) => x.id === correction.id)
+    if (!m || m.kind !== 'payment' || m.source === 'history' || m.amount !== correction.expectedAmount ||
+      m.accountId !== correction.sourceAccountId || m.destinationAccountId !== correction.destinationAccountId ||
+      !positive(correction.amount) || correction.amount <= 0 || m.cardCharges?.length) {
+      fail('El pago cambió o no coincide con el archivo. Revisa el movimiento antes de corregirlo.')
+    }
+    checkAccount(correction.destinationAccountId)
+    const allocated = m!.allocations.reduce((sum, a) => sum + a.amount, 0)
+    const remainder = round(correction.amount - allocated, 2)
+    if (remainder < 0) fail('El pago indicado es menor que las cuotas vinculadas.')
+    const updated: Movement = { ...m!, amount: correction.amount, needsReview: remainder > 0 || m!.needsReview,
+      cardCharges: remainder > 0 ? [{ name: 'Diferencia por identificar', amount: remainder }] : [] }
+    ops.set.push({ col: 'movements', item: updated })
+    lines.push(`Pago ${toInputDate(m!.date)} · ${ledger.displayName(ledger.account(m!.destinationAccountId))}: ${money(m!.amount)} → ${money(correction.amount)}. Diferencia sin identificar ${money(remainder)}.`)
+  }
+  if (p.retireImportedCharges) {
+    for (const c of ledger.commitments.filter((c) => ledger.isStatementCharge(c) && c.isActive && ledger.payments(c).length === 0)) {
+      ops.set.push({ col: 'commitments', item: { ...c, isActive: false } })
+      lines.push(`Desactivar cargo fijo importado: ${c.name}. Su importe se ingresará al pagar.`)
+    }
+  }
+  if (p.preserveBalances && ops.set.length) {
+    const accounts = ledger.accounts.map((a) =>
+      (ops.set.find((o) => o.col === 'accounts' && o.item.id === a.id)?.item as Account | undefined) ?? a)
+    const commitments = ledger.commitments.map((c) =>
+      (ops.set.find((o) => o.col === 'commitments' && o.item.id === c.id)?.item as Commitment | undefined) ?? c)
+    for (const o of ops.set.filter((x) => x.col === 'commitments')) {
+      if (!commitments.some((c) => c.id === o.item.id)) commitments.push(o.item as Commitment)
+    }
+    const movements = ledger.movements.map((m) =>
+      (ops.set.find((o) => o.col === 'movements' && o.item.id === m.id)?.item as Movement | undefined) ?? m)
+    const simulated = new Ledger({ accounts, commitments, movements, categories: ledger.categories })
+    for (const a of accounts) {
+      const original = ledger.account(a.id)!
+      const delta = round(ledger.balance(original) - simulated.balance(a), 2)
+      if (!delta) continue
+      const adjusted = { ...a, initialBalance: round(a.initialBalance + delta, 2) }
+      const op = ops.set.find((o) => o.col === 'accounts' && o.item.id === a.id)
+      if (op) op.item = adjusted
+      else ops.set.push({ col: 'accounts', item: adjusted })
+      lines.push(`Conservar saldo actual de ${ledger.displayName(a)}: ${money(ledger.balance(original))}. Se compensa el saldo inicial en ${money(delta)}.`)
+    }
+  }
   return { title: p.title, lines, ops }
 }

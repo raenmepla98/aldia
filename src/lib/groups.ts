@@ -12,6 +12,7 @@ export interface CommitmentGroup {
 
 /** Agrupa como en el iPhone: una sección por tarjeta, luego compras a cuotas, gastos fijos, lo que debo y lo que me deben. */
 export function commitmentGroups(ledger: Ledger, list = ledger.commitments): CommitmentGroup[] {
+  list = list.filter((c) => !ledger.isStatementCharge(c))
   const groups: CommitmentGroup[] = []
   const used = new Set<string>()
   for (const card of ledger.creditCards) {
@@ -36,7 +37,7 @@ export function sortCommitments(ledger: Ledger, list: Commitment[], month: numbe
 
 /** Totales del mes para el resumen. */
 export function monthTotals(ledger: Ledger, month: number) {
-  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && ledger.isMonthly(c) && startOfMonth(c.startDate) <= startOfMonth(month))
+  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && !ledger.isStatementCharge(c) && ledger.isMonthly(c) && startOfMonth(c.startDate) <= startOfMonth(month))
   const due = open.filter((c) => !ledger.isPaid(c, month))
   const toPay = due.filter((c) => !isIncomeKind(c.kind))
   const toCollect = due.filter((c) => isIncomeKind(c.kind))
@@ -44,7 +45,7 @@ export function monthTotals(ledger: Ledger, month: number) {
   const cash = ledger.accounts.filter((a) => !ledger.isCredit(a)).reduce((s, a) => s + ledger.balance(a), 0)
   const cardDebt = ledger.creditCards.reduce((s, a) => s + ledger.debt(a), 0)
   const cardLimit = ledger.creditCards.reduce((s, a) => s + a.creditLimit, 0)
-  const active = ledger.commitments.filter((c) => ledger.isOpen(c))
+  const active = ledger.commitments.filter((c) => ledger.isOpen(c) && !ledger.isStatementCharge(c))
   const owedToMe = active.filter((c) => isIncomeKind(c.kind)).reduce((s, c) => s + ledger.outstanding(c), 0)
   const iOwe = active.filter((c) => (c.kind === 'iOwe' || c.kind === 'installments')).reduce((s, c) => s + ledger.outstanding(c), 0)
   // Los cobros de préstamos recuperan capital y no son utilidad.

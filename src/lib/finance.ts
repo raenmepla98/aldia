@@ -285,6 +285,10 @@ export class Ledger {
 
   // MARK: Movimientos
 
+  /** Los cargos de extracto importados anteriormente se registran al pagar la tarjeta. */
+  isStatementCharge = (c: Commitment) => c.notes === 'Agregada mediante conciliación.' &&
+    ['segurodaviplata', 'segurodavivienda', 'comisionavancedavivienda'].includes(compact(c.name))
+
   isFinanced = (m: Movement) => !!m.financedCommitmentId
 
   reimbursementShare(c: Commitment): number {
@@ -536,4 +540,9 @@ export function movementFromMessage(ledger: Ledger, text: string): Movement | nu
     if (c) m.allocations = [{ commitmentId: c.id, amount: p.amount }]
   }
   return m
+}
+
+/** Diferencia entre el pago real y su desglose puntual. */
+export function cardPaymentDifference(paid: number, installments: number, charges: number) {
+  return round(paid - installments - charges, 2)
 }

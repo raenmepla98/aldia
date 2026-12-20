@@ -35,6 +35,12 @@ export interface Allocation {
   partial?: boolean
 }
 
+export interface CardCharge {
+  name: string
+  amount: number
+  commitmentId?: string
+}
+
 export interface Movement {
   id: string
   date: number
@@ -55,6 +61,7 @@ export interface Movement {
   destinationAccountId: string | null
   categoryId: string | null
   allocations: Allocation[]
+  cardCharges?: CardCharge[]
 }
 
 export interface Commitment {

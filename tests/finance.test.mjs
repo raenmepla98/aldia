@@ -5,8 +5,9 @@ import { createServer } from 'vite'
 globalThis.localStorage = { getItem: () => null, setItem: () => {} }
 const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' })
 try {
-  const { Ledger, newAccount, newCommitment, newMovement, syncReimbursement, emptyOps } = await server.ssrLoadModule('/src/lib/finance.ts')
+  const { Ledger, newAccount, newCommitment, newMovement, syncReimbursement, emptyOps, cardPaymentDifference } = await server.ssrLoadModule('/src/lib/finance.ts')
   const { monthTotals } = await server.ssrLoadModule('/src/lib/groups.ts')
+  const { prepareReconciliation } = await server.ssrLoadModule('/src/lib/reconciliation.ts')
   const { firstCardPayment, toInputDate } = await server.ssrLoadModule('/src/lib/money.ts')
   const month = new Date(2026, 11, 1).getTime()
   const date = new Date(2026, 11, 12).getTime()
@@ -72,6 +73,28 @@ try {
     const totals = monthTotals(data([cash], [loan, debt], []), month)
     assert.equal(totals.endOfMonth, 87679)
     assert.equal(totals.monthlyProfit, 0)
+  })
+
+  test('one-off card charges reconcile to the actual payment', () => {
+    assert.equal(cardPaymentDifference(562011, 557011, 5000), 0)
+    assert.equal(cardPaymentDifference(1305651, 1223257, 0), 82394)
+  })
+
+  test('payment correction preserves all current balances', () => {
+    const cash = newAccount({ type: 'savings', initialBalance: 500, createdAt: month })
+    const card = newAccount({ type: 'creditCard', initialBalance: -1000, createdAt: month })
+    const m = { ...newMovement('payment', 100, date), accountId: cash.id, destinationAccountId: card.id }
+    const ledger = data([cash, card], [], [m])
+    const plan = { format: 'aldia-reconciliation-v1', title: 'Test', updates: [], links: [], purchases: [], limits: [],
+      preserveBalances: true, paymentCorrections: [{ id: m.id, expectedAmount: 100, amount: 120,
+        sourceAccountId: cash.id, destinationAccountId: card.id }] }
+    const result = prepareReconciliation(plan, ledger)
+    const accounts = ledger.accounts.map((a) => result.ops.set.find((o) => o.col === 'accounts' && o.item.id === a.id)?.item ?? a)
+    const movements = ledger.movements.map((x) => result.ops.set.find((o) => o.col === 'movements' && o.item.id === x.id)?.item ?? x)
+    const corrected = data(accounts, [], movements)
+    for (const a of accounts) assert.equal(corrected.balance(a), ledger.balance(ledger.account(a.id)))
+    assert.equal(movements[0].amount, 120)
+    assert.throws(() => prepareReconciliation(plan, corrected))
   })
 
   test('card billing cut determines the first payment', () => {
