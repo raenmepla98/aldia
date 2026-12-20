@@ -5,6 +5,7 @@ import { commitmentKindLabel, isDebtKind, isIncomeKind, personPrompt } from '../
 import { deleteCommitmentOps, emptyOps, historyMovement, newCommitment, removePayment, syncReimbursement, type Ops } from '../lib/finance'
 import { addMonths, dateInMonth, money, pickDate, round, shortDate, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
+import { InstallmentFields } from '../components/InstallmentFields'
 import { useSheets } from '../components/sheets'
 import { MoneyInput, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
 
@@ -54,6 +55,10 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   const [creditAccountId, setCreditAccountId] = useState(init.creditAccountId)
   const [reimburse, setReimburse] = useState(!!init.reimbursedBy)
   const [reimbursedBy, setReimbursedBy] = useState(init.reimbursedBy)
+  const existingShare = init.reimbursementAmount ?? (commitment ? ledger.paired(commitment)?.amount : undefined)
+  const [partialShare, setPartialShare] = useState(existingShare != null && existingShare > 0 && existingShare < init.amount)
+  const [share, setShare] = useState<number | null>(existingShare != null && existingShare < init.amount ? existingShare : null)
+  const [interest, setInterest] = useState(init.installmentInterest ?? 0)
   const [paidBefore, setPaidBefore] = useState(0)
   const [paidBeforeAmount, setPaidBeforeAmount] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
@@ -68,7 +73,9 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   // Cuotas ya pagadas: los meses anteriores a la fecha límite (ej. 30 dic con 3 pagadas → 30 sep, 30 oct, 30 nov).
   const paidDates = commitment || !usesInstallments || paidBefore <= 0 ? []
     : Array.from({ length: paidBefore }, (_, i) => dateInMonth(addMonths(dueDate, i - paidBefore), dueDay))
-  const canSave = name.trim().length > 0 && ((amount ?? 0) > 0 || (totalAmount ?? 0) > 0)
+  const fullInstallment = amount || estimated || 0
+  const canSave = (!reimburse || income || (!!reimbursedBy.trim() && (!partialShare || (!!share && share > 0 && share <= fullInstallment)))) &&
+    interest >= 0 && interest <= fullInstallment && name.trim().length > 0 && ((amount ?? 0) > 0 || (totalAmount ?? 0) > 0)
 
   async function save() {
     setSaving(true)
@@ -80,7 +87,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         kind,
         name: name.trim(),
         person: person.trim(),
-        amount: amount ?? 0,
+        amount: amount ?? estimated ?? 0,
         totalInstallments: usesInstallments ? totalInstallments : 0,
         totalAmount: usesTotal ? (totalAmount ?? 0) : 0,
         startDate: current ? dueDate : (paidDates[0] ?? dueDate),
@@ -91,6 +98,8 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         isActive,
         creditAccountId: kind === 'installments' ? creditAccountId : null,
         reimbursedBy: reimburse && !income ? reimbursedBy.trim() : '',
+        reimbursementAmount: reimburse && partialShare && !income ? (share ?? 0) : null,
+        installmentInterest: kind === 'installments' ? interest : 0,
       }
       c = syncReimbursement(ledger, c, ops)
       ops.set.push({ col: 'commitments', item: c })
@@ -170,7 +179,8 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <>
               <label className="field"><span>Valor total de la compra</span><MoneyInput value={totalAmount} onChange={setTotalAmount} /></label>
               <div className="field-row"><span>Número de cuotas</span><Stepper value={totalInstallments} min={1} max={360} onChange={setTotalInstallments} /></div>
-              <label className="field"><span>Valor de la cuota</span><MoneyInput value={amount} onChange={setAmount} /></label>
+              <InstallmentFields total={amount} interest={interest} estimatedPrincipal={totalAmount ? round(totalAmount / totalInstallments) : null}
+                onTotal={setAmount} onInterest={setInterest} />
             </>
           )}
           {isDebtKind(kind) && (
@@ -234,7 +244,11 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
             <h3>¿Quién lo paga?</h3>
             <ToggleRow label="Lo paga otra persona" on={reimburse} onChange={setReimburse} />
             {reimburse && <input className="control" placeholder="¿Quién? (ej. Mamá, Tatiana)" value={reimbursedBy} onChange={(e) => setReimbursedBy(e.target.value)} />}
-            <p className="form-note">Crea un préstamo por cobrar vinculado con las mismas cuotas. La utilidad excluye esos importes. Registra el ingreso cuando recibas el dinero.</p>
+            {reimburse && <>
+              <ToggleRow label="Comparte la cuota conmigo" on={partialShare} onChange={setPartialShare} />
+              {partialShare && <label className="field"><span>Parte de la otra persona por cuota</span><MoneyInput value={share} onChange={setShare} /></label>}
+            </>}
+            <p className="form-note">Crea un préstamo por cobrar por la parte indicada. Registra el ingreso cuando recibas el dinero.</p>
           </div>
         )}
 

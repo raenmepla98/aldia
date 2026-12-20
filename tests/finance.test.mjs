@@ -7,6 +7,7 @@ const server = await createServer({ configFile: false, server: { middlewareMode:
 try {
   const { Ledger, newAccount, newCommitment, newMovement, syncReimbursement, emptyOps } = await server.ssrLoadModule('/src/lib/finance.ts')
   const { monthTotals } = await server.ssrLoadModule('/src/lib/groups.ts')
+  const { firstCardPayment, toInputDate } = await server.ssrLoadModule('/src/lib/money.ts')
   const month = new Date(2026, 11, 1).getTime()
   const date = new Date(2026, 11, 12).getTime()
   const data = (accounts, commitments, movements) => new Ledger({ accounts, commitments, movements, categories: [] })
@@ -71,6 +72,47 @@ try {
     const totals = monthTotals(data([cash], [loan, debt], []), month)
     assert.equal(totals.endOfMonth, 87679)
     assert.equal(totals.monthlyProfit, 0)
+  })
+
+  test('card billing cut determines the first payment', () => {
+    assert.equal(toInputDate(firstCardPayment(new Date(2026, 11, 8).getTime())), '2026-12-25')
+    assert.equal(toInputDate(firstCardPayment(new Date(2026, 11, 9).getTime())), '2027-01-25')
+    assert.equal(toInputDate(firstCardPayment(new Date(2026, 11, 20).getTime())), '2027-01-25')
+  })
+
+  test('shared installments exclude only the other person’s share', () => {
+    const purchase = newCommitment({ kind: 'installments', amount: 52205, totalInstallments: 6,
+      dueDay: 25, startDate: date, reimbursedBy: 'Ana', reimbursementAmount: 26102 })
+    const ops = emptyOps()
+    const linked = syncReimbursement(data([], [], []), purchase, ops)
+    const loan = ops.set[0].item
+    assert.equal(loan.amount, 26102)
+    const payment = { ...newMovement('payment', 52205, date), allocations: [{ commitmentId: linked.id, amount: 52205 }] }
+    assert.equal(data([], [linked, loan], []).personalAmount(payment), 26103)
+  })
+
+  test('partial payments do not count as full installments', () => {
+    const c = newCommitment({ kind: 'installments', amount: 100, totalInstallments: 3, dueDay: 12, startDate: date })
+    const part = (amount) => ({ ...newMovement('payment', amount, date),
+      allocations: [{ commitmentId: c.id, amount, partial: true }] })
+    const first = data([], [c], [part(40)])
+    assert.equal(first.paidInstallments(c), 0)
+    assert.equal(first.amountDue(c, month), 60)
+    assert.equal(first.remainingAmount(c), 260)
+    const complete = data([], [c], [part(40), part(60)])
+    assert.equal(complete.paidInstallments(c), 1)
+    assert.equal(complete.amountDue(c, month), 0)
+  })
+
+  test('card payment credits its destination only once', () => {
+    const a = newAccount({ type: 'creditCard', initialBalance: -1000, createdAt: month })
+    const b = newAccount({ type: 'creditCard', initialBalance: -1000, createdAt: month })
+    const c = newCommitment({ kind: 'installments', creditAccountId: b.id })
+    const m = { ...newMovement('payment', 100, date), destinationAccountId: a.id,
+      allocations: [{ commitmentId: c.id, amount: 100 }] }
+    const ledger = data([a, b], [c], [m])
+    assert.equal(ledger.balance(a), -900)
+    assert.equal(ledger.balance(b), -1000)
   })
 
   test('mixed payments retain the personal portion', () => {

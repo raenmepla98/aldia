@@ -6,10 +6,11 @@ import { isIncomeKind, movementKindLabel, sourceLabel } from '../lib/types'
 import {
   computeGmf, emptyOps, gmfApplies, newCommitment, newMovement, reimbursementMovement, syncReimbursement,
 } from '../lib/finance'
-import { addMonths, compact, money, round, startOfMonth, toInputDate, pickDate } from '../lib/money'
+import { compact, firstCardPayment, money, round, startOfMonth, toInputDate, pickDate } from '../lib/money'
 import { useData } from '../data/data'
 import { Dropdown, MoneyInput, Segmented, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
 import { CommitmentForm } from './CommitmentForm'
+import { InstallmentFields } from '../components/InstallmentFields'
 
 export interface MovementFormProps {
   open?: boolean
@@ -20,7 +21,7 @@ export interface MovementFormProps {
   onClose: () => void
 }
 
-interface Draft { key: string; commitmentId: string; amount: number | null; reimbursed: boolean }
+interface Draft { key: string; commitmentId: string; amount: number | null; reimbursed: boolean; partial?: boolean }
 
 type AccountChoice = 'none' | 'other' | string
 
@@ -45,9 +46,9 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
   const [categoryId, setCategoryId] = useState<string | null>(base?.categoryId ?? null)
   const [note, setNote] = useState(base?.note ?? '')
   const [drafts, setDrafts] = useState<Draft[]>(() => {
-    if (base) return base.allocations.map((a) => ({ key: newKey(), commitmentId: a.commitmentId, amount: a.amount, reimbursed: false }))
+    if (base) return base.allocations.map((a) => ({ key: newKey(), commitmentId: a.commitmentId, amount: a.amount, reimbursed: false, partial: a.partial }))
     if (commitment) {
-      const s = ledger.suggestedAmount(commitment)
+      const s = ledger.amountDue(commitment, date) || ledger.suggestedAmount(commitment)
       return [{ key: newKey(), commitmentId: commitment.id, amount: s > 0 ? s : null, reimbursed: false }]
     }
     return []
@@ -57,6 +58,9 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
   const [financeIt, setFinanceIt] = useState(true)
   const [financeInstallments, setFinanceInstallments] = useState(1)
   const [financeValue, setFinanceValue] = useState<number | null>(null)
+  const [financeInterest, setFinanceInterest] = useState(0)
+  const [financePartial, setFinancePartial] = useState(false)
+  const [financeShare, setFinanceShare] = useState<number | null>(null)
   const [selectedFirstPayment, setFirstPayment] = useState<number | null>(null)
   const [financeReimburse, setFinanceReimburse] = useState(false)
   const [financeReimbursedBy, setFinanceReimbursedBy] = useState('')
@@ -70,8 +74,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
 
   // MARK: Derivados
 
-  const firstPayment = selectedFirstPayment ?? addMonths(date, 1)
   const account = accountChoice !== 'none' && accountChoice !== 'other' ? ledger.account(accountChoice) : undefined
+  const firstPayment = selectedFirstPayment ?? firstCardPayment(date, account?.billingDay || 8, account?.paymentDay || 25)
   const usesAllocations = kind === 'payment' || kind === 'income'
   const allocationTotal = drafts.reduce((s, d) => s + (d.amount ?? 0), 0)
   const isCardPayment = kind === 'payment' && !!paidCard
@@ -90,7 +94,20 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
   // Al editar sin subir el valor ni cambiar de cuenta no se bloquea (el saldo pudo quedar así por datos anteriores).
   const grows = !base || base.accountId !== account?.id || needed > ownPrevious
   const overdrawn = available !== null && total > 0 && grows && needed > available
-  const canSave = total > 0 && drafts.every((d) => (d.amount ?? 0) > 0) && cardResolved && !overdrawn &&
+  const installment = (financeValue ?? (financeInstallments > 0 ? round(total / financeInstallments) : 0))
+  const financeValid = !isCreditPurchase || !financeIt || (
+    financeInterest <= installment && financeInterest >= 0 &&
+    (!financeReimburse || (!!financeReimbursedBy.trim() && (!financePartial || (!!financeShare && financeShare > 0 && financeShare <= installment)))))
+  const matchingCard = !isCardPayment || drafts.every((d) => {
+    const c = ledger.commitment(d.commitmentId)
+    const card = c && ledger.card(c)
+    return !card || card.id === paidCard
+  })
+  const needsPartial = !movement && drafts.some((d) => {
+    const c = ledger.commitment(d.commitmentId)
+    return c && !d.partial && (d.amount ?? 0) > 0 && (d.amount ?? 0) < (ledger.amountDue(c, date) || ledger.suggestedAmount(c))
+  })
+  const canSave = !needsPartial && matchingCard && financeValid && total > 0 && drafts.every((d) => (d.amount ?? 0) > 0) && cardResolved && !overdrawn &&
     !(accountChoice === 'other' && kind !== 'income' && !paidBy.trim())
 
   const categories = ledger.categories.filter((c) => c.kind === (kind === 'income' ? 'income' : 'expense'))
@@ -124,7 +141,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
 
   const addDraft = (c: Commitment) => {
     const typed = drafts.length === 0 && (amount ?? 0) > 0 ? amount : null
-    const s = ledger.suggestedAmount(c)
+    const s = ledger.amountDue(c, date) || ledger.suggestedAmount(c)
     setDrafts((ds) => [...ds, { key: newKey(), commitmentId: c.id, amount: typed ?? (s > 0 ? s : null), reimbursed: false }])
     if (accountChoice === 'none' && c.accountId) setAccountChoice(c.accountId)
   }
@@ -153,7 +170,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
     setExtraIsCharges(false)
     const items = cardItems(cardId)
     setDrafts((ds) => [...ds, ...items.map((c) => {
-      const s = ledger.suggestedAmount(c)
+      const s = ledger.amountDue(c, date) || ledger.suggestedAmount(c)
       return { key: newKey(), commitmentId: c.id, amount: s > 0 ? s : null, reimbursed: false }
     })])
     if (accountChoice === cardId) setAccountChoice('none')
@@ -179,7 +196,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
         categoryId: showsCategory ? categoryId : null,
         gmf: isHistory || !applyGmf ? 0 : gmfValue,
         needsReview: false,
-        allocations: usesAllocations ? drafts.map((d) => ({ commitmentId: d.commitmentId, amount: d.amount ?? 0 })) : [],
+        allocations: usesAllocations ? drafts.map((d) => ({ commitmentId: d.commitmentId, amount: d.amount ?? 0, ...(d.partial ? { partial: true } : {}) })) : [],
       }
 
       if (kind === 'payment' && !movement) {
@@ -194,7 +211,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
         let c = newCommitment({
           name: m.note || m.merchant || 'Compra',
           kind: 'installments',
-          amount: financeValue ?? 0,
+          amount: financeValue ?? (financeInterest > 0 ? installment + financeInterest : 0),
+          installmentInterest: financeInterest,
           person: account ? (account.bank || account.name) : '',
           totalAmount: m.amount,
           totalInstallments: financeInstallments,
@@ -204,6 +222,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
           categoryId,
           notes: m.rawText,
           reimbursedBy: financeReimburse ? financeReimbursedBy.trim() : '',
+          reimbursementAmount: financeReimburse && financePartial ? (financeShare ?? 0) : null,
         })
         if (c.reimbursedBy) c = syncReimbursement(ledger, c, ops)
         ops.set.push({ col: 'commitments', item: c })
@@ -310,6 +329,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
                       </div>
                     </div>
                     <MoneyInput value={d.amount} onChange={(v) => updateDraft(d.key, { amount: v })} />
+                    <ToggleRow label="Es un abono parcial" hint="Se acumula con los abonos del mismo mes." on={!!d.partial} onChange={(v) => updateDraft(d.key, { partial: v })} />
+                    {needsPartial && !d.partial && (d.amount ?? 0) < (ledger.amountDue(c, date) || ledger.suggestedAmount(c)) && <p className="form-note">El importe es menor que la cuota estimada. Marca abono parcial o corrige el valor de la cuota.</p>}
                     {kind === 'payment' && !movement && c.reimbursedBy && c.pairId && (
                       <ToggleRow label={`${c.reimbursedBy} ya me lo pagó`} on={d.reimbursed} onChange={(v) => updateDraft(d.key, { reimbursed: v })} />
                     )}
@@ -353,6 +374,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
           </div>
         )}
 
+        {!matchingCard && <div className="callout warn">Hay cuotas de otra tarjeta en este pago. Registra cada tarjeta por separado.</div>}
         {isCardPayment && card && (
           <div className="form-section">
             <h3>Pago de {ledger.displayName(card)}</h3>
@@ -427,7 +449,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
             {financeIt && (
               <>
                 <div className="field-row"><span>Cuotas</span><Stepper value={financeInstallments} min={1} max={72} onChange={setFinanceInstallments} /></div>
-                <label className="field"><span>Valor de la cuota</span><MoneyInput value={financeValue} onChange={setFinanceValue} /></label>
+                <InstallmentFields total={financeValue} interest={financeInterest} estimatedPrincipal={round(total / financeInstallments)}
+                  onTotal={setFinanceValue} onInterest={setFinanceInterest} />
                 <label className="field">
                   <span>Fecha del primer pago</span>
                   <input className="control" type="date" value={toInputDate(firstPayment)}
@@ -436,6 +459,10 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
                 <ToggleRow label="Me la paga otra persona" on={financeReimburse} onChange={setFinanceReimburse} />
                 {financeReimburse && <p className="form-note">Se creará un préstamo por cobrar. El dinero se registra en tu cuenta cuando lo recibas y no cuenta como utilidad.</p>}
                 {financeReimburse && <input className="control" placeholder="¿Quién? (ej. Mamá)" value={financeReimbursedBy} onChange={(e) => setFinanceReimbursedBy(e.target.value)} />}
+                {financeReimburse && <>
+                  <ToggleRow label="Comparte la cuota conmigo" on={financePartial} onChange={setFinancePartial} />
+                  {financePartial && <label className="field"><span>Parte de la otra persona por cuota</span><MoneyInput value={financeShare} onChange={setFinanceShare} /></label>}
+                </>}
                 <p className="form-note">
                   Se crea en Compras a cuotas y usa cupo de la tarjeta. En los gastos del mes cuentan las cuotas que pagas, no la compra completa.
                   Si no sabes la cuota, déjala vacía (≈ {total > 0 ? money(round(total / financeInstallments)) : 'total ÷ cuotas'}).

@@ -3,6 +3,7 @@ import { Download, LogOut, MessageSquareText, Plus, Trash2, Upload } from 'lucid
 import type { Category, CategoryKind, Data } from '../lib/types'
 import { emptyOps } from '../lib/finance'
 import { downloadExcel } from '../lib/exportExcel'
+import { prepareReconciliation } from '../lib/reconciliation'
 import { getCurrency, setCurrency, uid } from '../lib/money'
 import { useData } from '../data/data'
 import { useAuth } from '../data/auth'
@@ -31,6 +32,41 @@ export function SettingsPage() {
   const fileRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const planRef = useRef<HTMLInputElement>(null)
+  const [plan, setPlan] = useState<unknown>(null)
+  const [preview, setPreview] = useState<{ title: string; lines: string[] } | null>(null)
+  const [applying, setApplying] = useState(false)
+
+  async function readPlan(file: File) {
+    try {
+      const raw: unknown = JSON.parse(await file.text())
+      const result = prepareReconciliation(raw, ledger)
+      setPlan(raw)
+      setPreview({ title: result.title, lines: result.lines })
+    } catch (e) {
+      setPlan(null)
+      setPreview(null)
+      toast(e instanceof Error ? e.message : 'No se pudo leer el plan.', true)
+    } finally {
+      if (planRef.current) planRef.current.value = ''
+    }
+  }
+
+  async function applyPlan() {
+    if (!plan || !confirm('¿Aplicar los cambios de la vista previa a esta cuenta? Descarga antes una copia JSON.')) return
+    setApplying(true)
+    try {
+      const result = prepareReconciliation(plan, ledger)
+      await commit(result.ops)
+      setPlan(null)
+      setPreview(null)
+      toast('Conciliación aplicada')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'No se pudo aplicar la conciliación.', true)
+    } finally {
+      setApplying(false)
+    }
+  }
 
   /** Reemplaza todos los datos por los de un archivo (copia de AlDía o datos convertidos del iPhone). */
   async function importFile(file: File) {
@@ -141,6 +177,15 @@ export function SettingsPage() {
                 }
               }}>{exporting ? <Spinner /> : <Download />} Descargar Excel de conciliación</button>
               <p className="form-note">Incluye hojas de movimientos, compromisos y cuentas. Cada descarga usa los datos actuales y no modifica tus registros.</p>
+              <button className="btn" onClick={() => planRef.current?.click()}><Upload /> Revisar plan de conciliación</button>
+              <input ref={planRef} type="file" accept="application/json,.json" hidden onChange={(e) => e.target.files?.[0] && readPlan(e.target.files[0])} />
+              {preview && <div className="callout info" style={{ display: 'grid', gap: '.5rem' }}>
+                <strong>{preview.title}</strong>
+                <span>Se modificarán estos registros de tu cuenta.</span>
+                <ul style={{ maxHeight: '16rem', overflow: 'auto', margin: 0 }}>{preview.lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
+                <button className="btn primary" disabled={applying} onClick={applyPlan}>{applying ? <Spinner /> : 'Aplicar cambios'}</button>
+                <button className="btn" disabled={applying} onClick={() => { setPlan(null); setPreview(null) }}>Cancelar</button>
+              </div>}
               <button className="btn" onClick={exportData}><Download /> Descargar copia de mis datos (JSON)</button>
               <button className="btn" disabled={importing} onClick={() => fileRef.current?.click()}>
                 {importing ? <><Spinner /> Importando…</> : <><Upload /> Importar datos (JSON)</>}

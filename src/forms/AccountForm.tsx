@@ -23,6 +23,9 @@ export function AccountForm({ open = true, account, onClose }: { open?: boolean;
   const [negative, setNegative] = useState(!!account && !isCreditType(account.type) && currentBalance < 0)
   const [debt, setDebt] = useState<number | null>(account && isCreditType(account.type) ? Math.max(0, -currentBalance) : null)
   const [limit, setLimit] = useState<number | null>(init.creditLimit || null)
+  const [billingDay, setBillingDay] = useState(init.billingDay || 8)
+  const [statementAmount, setStatementAmount] = useState<number | null>(init.statementAmount ?? null)
+  const [paymentDay, setPaymentDay] = useState(init.paymentDay || 25)
   const [gmfMode, setGmfMode] = useState<GmfMode>(init.gmfMode)
   const [gmfLimit, setGmfLimit] = useState<number | null>(init.gmfExemptLimit || null)
   const [saving, setSaving] = useState(false)
@@ -40,6 +43,9 @@ export function AccountForm({ open = true, account, onClose }: { open?: boolean;
         type,
         lastDigits: lastDigits.replace(/\D/g, '').slice(-4),
         creditLimit: credit ? (limit ?? 0) : 0,
+        statementAmount: credit ? (statementAmount ?? 0) : 0,
+        billingDay: credit ? billingDay : 0,
+        paymentDay: credit ? paymentDay : 0,
         gmfMode: credit || type === 'cash' ? 'never' : gmfMode,
         gmfExemptLimit: gmfMode === 'exemptUpTo' ? (gmfLimit ?? 0) : 0,
         initialBalance: round(desired - movementsEffect, 2),
@@ -113,6 +119,10 @@ export function AccountForm({ open = true, account, onClose }: { open?: boolean;
         {credit ? (
           <div className="form-section">
             <h3>Cupo y deuda</h3>
+            <div className="field-row"><span>Día de corte</span><input className="control" type="number" min={1} max={31} value={billingDay} onChange={(e) => setBillingDay(Math.min(31, Math.max(1, Number(e.target.value) || 1)))} /></div>
+            <div className="field-row"><span>Día de pago</span><input className="control" type="number" min={1} max={31} value={paymentDay} onChange={(e) => setPaymentDay(Math.min(31, Math.max(1, Number(e.target.value) || 1)))} /></div>
+            <label className="field"><span>Último total del extracto a pagar</span><MoneyInput value={statementAmount} onChange={setStatementAmount} /></label>
+            <p className="form-note">Referencia del extracto. No genera un pago ni cambia el saldo de la tarjeta.</p>
             <label className="field"><span>Cupo total</span><MoneyInput value={limit} onChange={setLimit} /></label>
             <label className="field"><span>Deuda actual</span><MoneyInput value={debt} onChange={setDebt} /></label>
             <p className="form-note">Lo que debes hoy según el extracto o la app del banco. Las compras suben la deuda y los pagos la bajan.</p>

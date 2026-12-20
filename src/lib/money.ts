@@ -100,3 +100,9 @@ export const fold = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 export const compact = (s: string) => fold(s).replace(/\s+/g, '')
+
+/** Primer vencimiento de una compra según el corte de la tarjeta. */
+export function firstCardPayment(date: number, billingDay = 8, paymentDay = 25) {
+  const month = new Date(date).getDate() <= billingDay ? startOfMonth(date) : addMonths(startOfMonth(date), 1)
+  return dateInMonth(month, paymentDay)
+}

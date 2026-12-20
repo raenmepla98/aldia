@@ -31,6 +31,7 @@ export function coveredMonth(dueDay: number, date: number, startMonth = -Infinit
 export interface Payment {
   amount: number
   movement: Movement
+  partial?: boolean
 }
 
 /** Índices y cálculos sobre los datos del usuario (equivalente a los modelos de la app de iPhone). */
@@ -61,7 +62,7 @@ export class Ledger {
     for (const m of this.movements) {
       if (m.accountId) push(this.byAccount, m.accountId, m)
       if (m.destinationAccountId) push(this.incoming, m.destinationAccountId, m)
-      for (const a of m.allocations) push(this.paymentsMap, a.commitmentId, { amount: a.amount, movement: m })
+      for (const a of m.allocations) push(this.paymentsMap, a.commitmentId, { amount: a.amount, movement: m, partial: a.partial })
     }
   }
 
@@ -84,20 +85,13 @@ export class Ledger {
     }
     for (const m of this.incoming.get(a.id) ?? []) {
       if (m.source === 'history') continue
-      if (m.kind === 'payment') {
-        // Pago de la tarjeta: las cuotas registradas liberan cupo abajo; aquí suma el resto (intereses, otros cargos).
-        const covered = m.allocations
-          .filter((x) => this.commitment(x.commitmentId)?.creditAccountId === a.id)
-          .reduce((s, x) => s + x.amount, 0)
-        total += Math.max(0, m.amount - covered)
-      } else {
-        total += m.amount
-      }
+      // El pago recibido por esta tarjeta se acredita una sola vez.
+      total += m.amount
     }
     // Las cuotas pagadas de compras hechas con esta tarjeta liberan cupo.
     for (const c of this.financedBy.get(a.id) ?? []) {
       for (const p of this.payments(c)) {
-        if (p.movement.source === 'history' || p.movement.date < a.createdAt || p.movement.accountId === a.id) continue
+        if (p.movement.source === 'history' || p.movement.date < a.createdAt || p.movement.accountId === a.id || p.movement.destinationAccountId) continue
         total += p.amount
       }
     }
@@ -125,7 +119,24 @@ export class Ledger {
     return [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => b.movement.date - a.movement.date)
   }
 
-  paidInstallments = (c: Commitment) => (this.paymentsMap.get(c.id) ?? []).length
+  /** Los abonos explícitos se acumulan hasta completar la cuota del mismo mes. */
+  private completedPayments(c: Commitment): Payment[] {
+    const all = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
+    const complete: Payment[] = []
+    const partials = new Map<number, number>()
+    const expected = c.amount > 0 ? c.amount : (this.estimatedInstallment(c) ?? 0)
+    for (const p of all) {
+      if (!p.partial || expected <= 0) { complete.push(p); continue }
+      const month = coveredMonth(c.dueDay, p.movement.date, startOfMonth(c.startDate))
+      const sum = (partials.get(month) ?? 0) + p.amount
+      const count = Math.floor((sum + 0.005) / expected)
+      for (let i = 0; i < count; i++) complete.push(p)
+      partials.set(month, Math.max(0, sum - count * expected))
+    }
+    return complete
+  }
+
+  paidInstallments = (c: Commitment) => this.completedPayments(c).length
   remainingInstallments = (c: Commitment) =>
     c.totalInstallments > 0 ? Math.max(0, c.totalInstallments - this.paidInstallments(c)) : null
   paidAmount = (c: Commitment) => (this.paymentsMap.get(c.id) ?? []).reduce((s, p) => s + p.amount, 0)
@@ -140,7 +151,15 @@ export class Ledger {
     const r = this.remainingInstallments(c)
     if (r !== null) {
       if (r === 0) return 0
-      if (c.amount > 0) return c.amount * r
+      if (c.amount > 0) {
+        const byMonth = new Map<number, number>()
+        for (const p of this.payments(c).filter((p) => p.partial)) {
+          const month = coveredMonth(c.dueDay, p.movement.date, startOfMonth(c.startDate))
+          byMonth.set(month, (byMonth.get(month) ?? 0) + p.amount)
+        }
+        const remainder = [...byMonth.values()].reduce((sum, v) => sum + (v % c.amount), 0)
+        return Math.max(0, c.amount * r - remainder)
+      }
       if (c.totalAmount > 0) return Math.max(0, c.totalAmount - this.paidAmount(c))
       return null
     }
@@ -183,7 +202,7 @@ export class Ledger {
     const cached = this.coveredCache.get(c.id)
     if (cached) return cached
     const covered = new Set<number>()
-    const payments = [...(this.paymentsMap.get(c.id) ?? [])].sort((a, b) => a.movement.date - b.movement.date)
+    const payments = this.completedPayments(c)
     for (const p of payments) {
       let month = coveredMonth(c.dueDay, p.movement.date, startOfMonth(c.startDate))
       if (covered.has(month)) {
@@ -199,6 +218,14 @@ export class Ledger {
     const result = [...covered]
     this.coveredCache.set(c.id, result)
     return result
+  }
+
+  amountDue(c: Commitment, month: number): number {
+    if (this.isPaid(c, month)) return 0
+    const partial = (this.paymentsMap.get(c.id) ?? []).filter((p) => p.partial &&
+      coveredMonth(c.dueDay, p.movement.date, startOfMonth(c.startDate)) === startOfMonth(month))
+      .reduce((sum, p) => sum + p.amount, 0)
+    return Math.max(0, this.monthlyAmount(c) - partial)
   }
 
   isPaid(c: Commitment, month: number) {
@@ -260,6 +287,13 @@ export class Ledger {
 
   isFinanced = (m: Movement) => !!m.financedCommitmentId
 
+  reimbursementShare(c: Commitment): number {
+    const full = this.monthlyAmount(c)
+    if (c.reimbursementAmount != null) return Math.min(full, Math.max(0, c.reimbursementAmount))
+    const pair = this.paired(c)
+    return pair && isIncomeKind(pair.kind) && pair.amount > 0 ? Math.min(full, pair.amount) : full
+  }
+
   /** Una compra cubierta por un tercero tiene un reembolso vinculado. */
   isReimbursed = (c: Commitment) => !isIncomeKind(c.kind) && !!(c.reimbursedBy || this.paired(c))
 
@@ -272,7 +306,10 @@ export class Ledger {
       if (!c) return sum
       const linked = this.paired(c)
       const thirdParty = isIncomeKind(c.kind) ? !!linked && this.isReimbursed(linked) : this.isReimbursed(c)
-      return sum + (thirdParty ? a.amount : 0)
+      if (!thirdParty) return sum
+      if (isIncomeKind(c.kind)) return sum + a.amount
+      const full = this.monthlyAmount(c)
+      return sum + (full > 0 ? a.amount * this.reimbursementShare(c) / full : a.amount)
     }, 0)
     const personal = Math.max(0, m.amount - excluded)
     return personal + (m.amount > 0 ? m.gmf * personal / m.amount : 0)
@@ -399,9 +436,10 @@ export function syncReimbursement(ledger: Ledger, c: Commitment, ops: Ops): Comm
     pairId: updated.pairId,
     name: c.name,
     person: c.reimbursedBy,
-    amount: c.amount,
+    amount: c.reimbursementAmount === null ? ledger.monthlyAmount(c) : (c.reimbursementAmount ?? existing?.amount ?? ledger.monthlyAmount(c)),
     totalInstallments: c.totalInstallments,
-    totalAmount: c.totalAmount,
+    totalAmount: c.reimbursementAmount != null && c.amount > 0
+      ? round(c.totalAmount * c.reimbursementAmount / c.amount, 2) : c.totalAmount,
     dueDay: c.dueDay,
     startDate: c.startDate,
     isActive: c.isActive,
@@ -432,10 +470,12 @@ export function deleteCommitmentOps(ledger: Ledger, c: Commitment): Ops {
 export function reimbursementMovement(ledger: Ledger, c: Commitment, amount: number, date: number, accountId: string | null) {
   const r = ledger.paired(c)
   if (!r) return null
-  const m = newMovement('income', amount, date)
+  const full = ledger.monthlyAmount(c)
+  const received = full > 0 ? round(amount * ledger.reimbursementShare(c) / full, 2) : amount
+  const m = newMovement('income', received, date)
   m.note = `${r.person} · ${c.name}`
   m.accountId = accountId
-  m.allocations = [{ commitmentId: r.id, amount }]
+  m.allocations = [{ commitmentId: r.id, amount: received }]
   return m
 }
 

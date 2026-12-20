@@ -15,6 +15,9 @@ export interface Account {
   gmfMode: GmfMode
   gmfExemptLimit: number
   creditLimit: number
+  billingDay?: number
+  paymentDay?: number
+  statementAmount?: number
   createdAt: number
 }
 
@@ -29,6 +32,7 @@ export interface Category {
 export interface Allocation {
   commitmentId: string
   amount: number
+  partial?: boolean
 }
 
 export interface Movement {
@@ -75,6 +79,10 @@ export interface Commitment {
   creditAccountId: string | null
   /** Persona que te devuelve este dinero; crea un "Me deben" vinculado. */
   reimbursedBy: string
+  /** Parte de cada cuota que debe devolver la otra persona. Ausente significa cuota completa. */
+  reimbursementAmount?: number | null
+  /** Interés incluido en la cuota estimada, según el último extracto. */
+  installmentInterest?: number
   pairId: string
 }
 

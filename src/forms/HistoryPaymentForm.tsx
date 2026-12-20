@@ -19,8 +19,8 @@ export function HistoryPaymentForm({ open = true, commitment, onClose }: { open?
   const defaultDate = c.dueDay > 0 ? dateInMonth(baseMonth, c.dueDay) : (oldest ? baseMonth : c.startDate)
 
   const [amount, setAmount] = useState<number | null>(ledger.suggestedAmount(c) || null)
-  const [date, setDate] = useState(defaultDate)
-  const [mirror, setMirror] = useState(!!pair)
+  const [date, setDate] = useState(Math.min(defaultDate, Date.now()))
+  const [mirror, setMirror] = useState(false)
   const [saving, setSaving] = useState(false)
 
   async function save() {
@@ -29,7 +29,7 @@ export function HistoryPaymentForm({ open = true, commitment, onClose }: { open?
     try {
       const ops = emptyOps()
       ops.set.push({ col: 'movements', item: historyMovement(c, amount, date) })
-      if (pair && mirror) ops.set.push({ col: 'movements', item: historyMovement(pair, amount, date) })
+      if (pair && mirror) ops.set.push({ col: 'movements', item: historyMovement(pair, amount * (ledger.monthlyAmount(c) > 0 ? ledger.reimbursementShare(c) / ledger.monthlyAmount(c) : 1), date) })
       await commit(ops)
       toast('Pago anterior agregado')
       onClose()
@@ -57,7 +57,7 @@ export function HistoryPaymentForm({ open = true, commitment, onClose }: { open?
               onChange={(e) => e.target.value && setDate(pickDate(e.target.value, date, { max: Date.now() }))} />
           </label>
           {pair && (
-            <ToggleRow label={`${pair.person} ya me lo pagó`} hint={'También se registra en su "Me deben".'} on={mirror} onChange={setMirror} />
+            <ToggleRow label={`${pair.person} ya me lo pagó`} hint={'Actívalo solo si recibiste el dinero en esa fecha.'} on={mirror} onChange={setMirror} />
           )}
           <p className="form-note">Para {isIncomeKind(c.kind) ? 'cobros' : 'pagos'} hechos antes de usar AlDía. Cuenta en las cuotas y en el resumen de ese mes, pero no resta ni suma en tus cuentas.</p>
         </div>
