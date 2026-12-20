@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { Download, LogOut, MessageSquareText, Plus, Trash2, Upload } from 'lucide-react'
 import type { Category, CategoryKind, Data } from '../lib/types'
 import { emptyOps } from '../lib/finance'
+import { downloadExcel } from '../lib/exportExcel'
 import { getCurrency, setCurrency, uid } from '../lib/money'
 import { useData } from '../data/data'
 import { useAuth } from '../data/auth'
@@ -29,6 +30,7 @@ export function SettingsPage() {
   const cats = ledger.categories.filter((c) => c.kind === kind)
   const fileRef = useRef<HTMLInputElement>(null)
   const [importing, setImporting] = useState(false)
+  const [exporting, setExporting] = useState(false)
 
   /** Reemplaza todos los datos por los de un archivo (copia de AlDía o datos convertidos del iPhone). */
   async function importFile(file: File) {
@@ -127,6 +129,18 @@ export function SettingsPage() {
                 </select>
               </label>
               <button className="btn" onClick={() => sheets.openPaste()}><MessageSquareText /> Probar un mensaje del banco</button>
+              <button className="btn" disabled={exporting} onClick={async () => {
+                setExporting(true)
+                try {
+                  await downloadExcel(ledger)
+                  toast('Excel generado con los datos actuales')
+                } catch {
+                  toast('No se pudo generar el Excel. Inténtalo de nuevo.', true)
+                } finally {
+                  setExporting(false)
+                }
+              }}>{exporting ? <Spinner /> : <Download />} Descargar Excel de conciliación</button>
+              <p className="form-note">Incluye hojas de movimientos, compromisos y cuentas. Cada descarga usa los datos actuales y no modifica tus registros.</p>
               <button className="btn" onClick={exportData}><Download /> Descargar copia de mis datos (JSON)</button>
               <button className="btn" disabled={importing} onClick={() => fileRef.current?.click()}>
                 {importing ? <><Spinner /> Importando…</> : <><Upload /> Importar datos (JSON)</>}
