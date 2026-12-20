@@ -1,5 +1,5 @@
 import type { Account, Commitment, Movement } from './types'
-import { emptyOps, newCommitment, Ledger, type Ops } from './finance'
+import { emptyOps, historyMovement, newCommitment, Ledger, type Ops } from './finance'
 import { isIncomeKind } from './types'
 import { money, round, toInputDate } from './money'
 
@@ -15,7 +15,10 @@ export interface ReconciliationPlan {
   links: Link[]
   purchases: NewItem[]
   paymentCorrections?: { id: string; expectedAmount: number; sourceAccountId: string; destinationAccountId: string; amount: number;
-    allocationEdits?: { commitmentId: string; expectedAmount: number; amount: number | null }[] }[]
+    allocationEdits?: { commitmentId: string; expectedAmount: number; amount: number | null }[];
+    replacement?: { expected: { commitmentId: string; amount: number }[]; allocations: { commitmentId: string; amount: number }[] } }[]
+  histories?: { id: string; commitmentId: string; amount: number; date: number }[]
+  removePayments?: { id: string; expectedAmount: number; accountId: string; commitmentId: string }[]
   preserveBalances?: boolean
   retireImportedCharges?: boolean
   limits: { id: string; name: string; creditLimit: number; billingDay: number; paymentDay: number; statementAmount: number }[]
@@ -100,6 +103,24 @@ export function prepareReconciliation(raw: unknown, ledger: Ledger): { title: st
     lines.push(`${ledger.displayName(a)} · cupo ${l.creditLimit}, corte ${l.billingDay}, pago ${l.paymentDay}, extracto ${l.statementAmount}`)
   }
   for (const c of staged.values()) ops.set.push({ col: 'commitments', item: c })
+  for (const h of p.histories ?? []) {
+    const c = get(h.commitmentId)
+    if (!c || !staged.has(c.id) || !h.id || ledger.movements.some((m) => m.id === h.id) ||
+      ops.set.some((o) => o.col === 'movements' && o.item.id === h.id) ||
+      !positive(h.amount) || h.amount <= 0 || !positive(h.date)) fail('Historial inválido o ya registrado.')
+    const movement = { ...historyMovement(c!, h.amount, h.date), id: h.id }
+    ops.set.push({ col: 'movements', item: movement })
+    lines.push(`Historial estimado de ${c!.name} · ${toInputDate(h.date)} · ${money(h.amount)}. No cambia saldos.`)
+  }
+  for (const r of p.removePayments ?? []) {
+    const m = ledger.movements.find((x) => x.id === r.id)
+    if (!m || m.kind !== 'payment' || m.source === 'history' || m.amount !== r.expectedAmount ||
+      m.accountId !== r.accountId || m.destinationAccountId || m.gmf || m.cardCharges?.length ||
+      m.allocations.length !== 1 || m.allocations[0].commitmentId !== r.commitmentId ||
+      m.allocations[0].amount !== r.expectedAmount) fail('El pago separado cambió. Revisa antes de aplicar.')
+    ops.del.push({ col: 'movements', id: r.id })
+    lines.push(`Quitar pago separado de ${ledger.commitment(r.commitmentId)?.name} por ${money(r.expectedAmount)}. Se incluirá en el pago de tarjeta.`)
+  }
   for (const correction of p.paymentCorrections ?? []) {
     const m = ledger.movements.find((x) => x.id === correction.id)
     if (!m || m.kind !== 'payment' || m.source === 'history' || m.amount !== correction.expectedAmount ||
@@ -109,6 +130,24 @@ export function prepareReconciliation(raw: unknown, ledger: Ledger): { title: st
     }
     checkAccount(correction.destinationAccountId)
     let allocations = [...m!.allocations]
+    if (correction.replacement) {
+      if (correction.allocationEdits?.length) fail('No combines reemplazo y edición de cuotas.')
+      const expected = correction.replacement.expected
+      if (expected.length !== allocations.length || !expected.every((e) =>
+        allocations.filter((a) => a.commitmentId === e.commitmentId && a.amount === e.amount).length === 1) ||
+        new Set(expected.map((e) => e.commitmentId)).size !== expected.length) fail('Las cuotas del pago cambiaron.')
+      const next = correction.replacement.allocations
+      if (new Set(next.map((a) => a.commitmentId)).size !== next.length ||
+        next.some((a) => !get(a.commitmentId) || !positive(a.amount) || a.amount <= 0)) fail('Cuotas inválidas.')
+      for (const a of allocations) {
+        const n = next.find((x) => x.commitmentId === a.commitmentId)
+        if (n?.amount !== a.amount) lines.push(`Cuota de ${get(a.commitmentId)?.name} en este pago · ${money(a.amount)} → ${money(n?.amount ?? 0)}.`)
+      }
+      for (const a of next.filter((x) => !allocations.some((old) => old.commitmentId === x.commitmentId))) {
+        lines.push(`Vincular ${get(a.commitmentId)?.name} a este pago · ${money(a.amount)}.`)
+      }
+      allocations = next
+    }
     for (const edit of correction.allocationEdits ?? []) {
       const matches = allocations.filter((a) => a.commitmentId === edit.commitmentId)
       if (matches.length !== 1 || matches[0].amount !== edit.expectedAmount ||
@@ -143,8 +182,11 @@ export function prepareReconciliation(raw: unknown, ledger: Ledger): { title: st
     for (const o of ops.set.filter((x) => x.col === 'commitments')) {
       if (!commitments.some((c) => c.id === o.item.id)) commitments.push(o.item as Commitment)
     }
-    const movements = ledger.movements.map((m) =>
+    const movements = ledger.movements.filter((m) => !ops.del.some((d) => d.col === 'movements' && d.id === m.id)).map((m) =>
       (ops.set.find((o) => o.col === 'movements' && o.item.id === m.id)?.item as Movement | undefined) ?? m)
+    for (const o of ops.set.filter((x) => x.col === 'movements')) {
+      if (!movements.some((m) => m.id === o.item.id)) movements.push(o.item as Movement)
+    }
     const simulated = new Ledger({ accounts, commitments, movements, categories: ledger.categories })
     for (const a of accounts) {
       const original = ledger.account(a.id)!
