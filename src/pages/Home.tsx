@@ -84,7 +84,7 @@ export function HomePage() {
               <div className="value"><AnimatedMoney value={t.toCollectTotal} /></div>
             </div>
             <div className="hero-tile">
-              <div className="label"><CalendarCheck /> Utilidad estimada a fin de mes</div>
+              <div className="label"><CalendarCheck /> Te quedaría a fin de mes</div>
               <div className="value" style={{ color: t.endOfMonth < 0 ? '#ff8078' : undefined }}><AnimatedMoney value={t.endOfMonth} /></div>
             </div>
           </div>
@@ -92,6 +92,7 @@ export function HomePage() {
       )}
 
       <div className="stats" style={{ margin: '1rem 0 1.4rem' }}>
+        <Stat icon={TrendingUp} label="Utilidad del mes" value={t.monthlyProfit} color={t.monthlyProfit < 0 ? 'var(--red)' : undefined} loading={loading} />
         <Stat icon={TrendingUp} label="Ingresos del mes" value={income} color="var(--green)" loading={loading} />
         <Stat icon={TrendingDown} label="Gastos y pagos" value={spent} color="var(--red)" loading={loading} />
         <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} wide />

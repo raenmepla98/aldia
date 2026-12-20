@@ -23,7 +23,7 @@ try {
     const ledger = data([card], [purchase, receivable], [income, payment, refund])
     assert.equal(ledger.personalAmount(payment), 0)
     assert.equal(ledger.personalAmount(refund), 0)
-    assert.equal(monthTotals(ledger, month).endOfMonth, 500)
+    assert.equal(monthTotals(ledger, month).monthlyProfit, 500)
     assert.equal(monthTotals(ledger, month).toCollectTotal, 0)
   })
 
@@ -31,8 +31,8 @@ try {
     const future = newCommitment({ amount: 200, dueDay: 5, startDate: new Date(2027, 0, 5).getTime() })
     const expense = newMovement('expense', 700, date)
     const ledger = data([], [future], [expense])
-    assert.equal(monthTotals(ledger, month).endOfMonth, -700)
-    assert.equal(monthTotals(ledger, month).endOfMonth, -700)
+    assert.equal(monthTotals(ledger, month).monthlyProfit, -700)
+    assert.equal(monthTotals(ledger, month).toPayTotal, 0)
   })
 
   test('paying a purchase does not mark a separate loan as collected', () => {
@@ -42,7 +42,7 @@ try {
     const totals = monthTotals(data([], [purchase, loan], [payment]), month)
     assert.equal(totals.toPayTotal, 0)
     assert.equal(totals.toCollectTotal, 227)
-    assert.equal(totals.endOfMonth, -227)
+    assert.equal(totals.monthlyProfit, -227)
   })
 
   test('third-party purchase creates a pending loan without affecting utility', () => {
@@ -55,13 +55,22 @@ try {
     const totals = monthTotals(data([], [linkedPurchase, loan], []), month)
     assert.equal(totals.toCollectTotal, 227)
     assert.equal(totals.toPayTotal, 227)
-    assert.equal(totals.endOfMonth, 0)
+    assert.equal(totals.monthlyProfit, 0)
   })
 
   test('loan repayments are not profit', () => {
     const loan = newCommitment({ kind: 'owedToMe', amount: 227, dueDay: 12, startDate: date })
     const receipt = { ...newMovement('income', 227, date), allocations: [{ commitmentId: loan.id, amount: 227 }] }
-    assert.equal(monthTotals(data([], [loan], [receipt]), month).endOfMonth, 0)
+    assert.equal(monthTotals(data([], [loan], [receipt]), month).monthlyProfit, 0)
+  })
+
+  test('projected balance includes all pending collections and payments', () => {
+    const cash = newAccount({ type: 'cash', initialBalance: 1166049 })
+    const loan = newCommitment({ kind: 'owedToMe', amount: 226585, dueDay: 12, startDate: date })
+    const debt = newCommitment({ kind: 'iOwe', amount: 1304955, dueDay: 12, startDate: date })
+    const totals = monthTotals(data([cash], [loan, debt], []), month)
+    assert.equal(totals.endOfMonth, 87679)
+    assert.equal(totals.monthlyProfit, 0)
   })
 
   test('mixed payments retain the personal portion', () => {

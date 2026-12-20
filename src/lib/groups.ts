@@ -36,7 +36,7 @@ export function sortCommitments(ledger: Ledger, list: Commitment[], month: numbe
 
 /** Totales del mes para el resumen. */
 export function monthTotals(ledger: Ledger, month: number) {
-  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && ledger.isMonthly(c))
+  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && ledger.isMonthly(c) && startOfMonth(c.startDate) <= startOfMonth(month))
   const due = open.filter((c) => !ledger.isPaid(c, month))
   const toPay = due.filter((c) => !isIncomeKind(c.kind))
   const toCollect = due.filter((c) => isIncomeKind(c.kind))
@@ -58,11 +58,10 @@ export function monthTotals(ledger: Ledger, month: number) {
     }
     return s - ledger.personalAmount(m)
   }, 0)
-  const pendingPersonal = toPay.filter((c) => !ledger.isReimbursed(c) &&
-    startOfMonth(c.startDate) <= startOfMonth(month))
   return {
     toPay, toCollect, toPayTotal: sum(toPay), toCollectTotal: sum(toCollect),
     cash, cardDebt, cardLimit, owedToMe, iOwe,
-    endOfMonth: realized - sum(pendingPersonal),
+    endOfMonth: cash + sum(toCollect) - sum(toPay),
+    monthlyProfit: realized,
   }
 }
