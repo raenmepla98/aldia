@@ -13,12 +13,14 @@ import { useSheets } from '../components/sheets'
 import { CommitmentRow, MovementRow } from '../components/rows'
 import { AnimatedMoney, CategoryIcon, Empty, ListSkeleton, Progress, Skeleton } from '../components/ui'
 import { PageHead } from '../components/Shell'
+import { useHiddenBalances } from '../components/accountPrivacy'
 
 const PREVIEW = 3
 
 export function HomePage() {
   const { ledger, loading } = useData()
   const { user } = useAuth()
+  const { hidden } = useHiddenBalances()
   const sheets = useSheets()
   const [month, setMonth] = useState(() => startOfMonth(Date.now()))
   const isCurrent = sameMonth(month, Date.now())
@@ -26,8 +28,8 @@ export function HomePage() {
 
   // Movimientos del mes (incluye pagos anteriores, que cuentan en el mes pero no en cuentas).
   const monthMovements = ledger.movements.filter((m) => sameMonth(m.date, month))
-  const income = monthMovements.filter((m) => m.kind === 'income').reduce((s, m) => s + m.amount, 0)
-  const spent = monthMovements.filter((m) => (m.kind === 'expense' && !ledger.isFinanced(m)) || m.kind === 'payment').reduce((s, m) => s + m.amount + m.gmf, 0)
+  const income = monthMovements.filter((m) => m.kind === 'income').reduce((s, m) => s + ledger.personalAmount(m), 0)
+  const spent = monthMovements.filter((m) => (m.kind === 'expense' && !ledger.isFinanced(m)) || m.kind === 'payment').reduce((s, m) => s + ledger.personalAmount(m), 0)
   const review = ledger.movements.filter((m) => m.needsReview).length
 
   const byCategory = new Map<string, number>()
@@ -35,7 +37,7 @@ export function HomePage() {
     if (m.kind !== 'expense' && m.kind !== 'payment') continue
     if (ledger.isFinanced(m)) continue
     const key = ledger.categoryOf(m)?.id ?? (m.kind === 'payment' ? 'payments' : '')
-    byCategory.set(key, (byCategory.get(key) ?? 0) + m.amount)
+    byCategory.set(key, (byCategory.get(key) ?? 0) + ledger.personalAmount(m))
   }
   const topCategories = [...byCategory.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4)
   const maxCat = topCategories[0]?.[1] ?? 1
@@ -54,7 +56,7 @@ export function HomePage() {
           </AnimatePresence>
           <button className="icon-btn" aria-label="Mes siguiente" onClick={() => setMonth((m) => addMonths(m, 1))}><ChevronRight /></button>
         </div>
-        <button className="btn hide-mobile" onClick={() => sheets.openPaste()}><ClipboardPaste /> Pegar mensaje</button>
+        <button className="btn hide-mobile" onClick={() => sheets.openPaste()}><ClipboardPaste /> Registrar</button>
         <button className="btn primary hide-mobile" onClick={() => sheets.openMovement()}><Plus /> Nuevo</button>
       </PageHead>
 
@@ -71,19 +73,19 @@ export function HomePage() {
       ) : (
         <motion.div className="hero" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.35 }}>
           <div className="label">Dinero en cuentas</div>
-          <div className="big"><AnimatedMoney value={t.cash} /></div>
+          <div className="big">{hidden ? '••••••' : <AnimatedMoney value={t.cash} />}</div>
           <div className="hero-grid">
             <div className="hero-tile warn">
-              <div className="label"><ArrowUpRight /> Falta pagar{isCurrent ? '' : ' (mes)'}</div>
-              <div className="value"><AnimatedMoney value={t.toPayTotal} /></div>
+              <div className="label"><ArrowUpRight /> Deudas{isCurrent ? '' : ' (mes)'}</div>
+              <div className="value"><AnimatedMoney value={t.personalPayTotal} /></div>
             </div>
             <div className="hero-tile">
-              <div className="label"><ArrowDownLeft /> Falta cobrar</div>
-              <div className="value"><AnimatedMoney value={t.toCollectTotal} /></div>
+              <div className="label"><ArrowDownLeft /> Préstamos</div>
+              <div className="value"><AnimatedMoney value={t.personalCollectTotal} /></div>
             </div>
             <div className="hero-tile">
-              <div className="label"><CalendarCheck /> Te quedaría a fin de mes</div>
-              <div className="value"><AnimatedMoney value={t.endOfMonth} /></div>
+              <div className="label"><CalendarCheck /> Utilidad estimada a fin de mes</div>
+              <div className="value" style={{ color: t.endOfMonth < 0 ? '#ff8078' : undefined }}><AnimatedMoney value={t.endOfMonth} /></div>
             </div>
           </div>
         </motion.div>
@@ -92,8 +94,8 @@ export function HomePage() {
       <div className="stats" style={{ margin: '1rem 0 1.4rem' }}>
         <Stat icon={TrendingUp} label="Ingresos del mes" value={income} color="var(--green)" loading={loading} />
         <Stat icon={TrendingDown} label="Gastos y pagos" value={spent} color="var(--red)" loading={loading} />
-        <Stat icon={CreditCard} label={t.cardLimit ? `Deuda tarjetas · cupo ${money(t.cardLimit)}` : 'Deuda tarjetas'} value={t.cardDebt} loading={loading} wide />
-        <Stat icon={HandCoins} label="Te deben / Debes" value={t.owedToMe} extra={t.iOwe} loading={loading} wide />
+        <Stat icon={CreditCard} label="Deuda personal neta" value={t.personalDebt} loading={loading} wide />
+        <Stat icon={HandCoins} label="Préstamos pendientes / Deudas en cuotas" value={t.owedToMe} extra={t.iOwe} loading={loading} wide />
       </div>
 
       <div className="grid-2">

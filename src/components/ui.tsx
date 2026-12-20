@@ -60,7 +60,7 @@ export function AnimatedMoney({ value }: { value: number }) {
     const c = animate(mv, value, { duration: 0.6, ease: [0.2, 0.8, 0.2, 1] })
     return () => c.stop()
   }, [value, mv])
-  return <motion.span className="num">{text}</motion.span>
+  return <motion.span className={`num${value < 0 ? ' negative-value' : ''}`}>{text}</motion.span>
 }
 
 // MARK: Hoja (modal en escritorio, deslizable desde abajo en celular)

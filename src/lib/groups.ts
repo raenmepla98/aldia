@@ -1,6 +1,7 @@
 import type { Commitment } from './types'
 import { commitmentKindPlural, isIncomeKind } from './types'
 import type { Ledger } from './finance'
+import { sameMonth, startOfMonth } from './money'
 
 export interface CommitmentGroup {
   key: string
@@ -35,7 +36,7 @@ export function sortCommitments(ledger: Ledger, list: Commitment[], month: numbe
 
 /** Totales del mes para el resumen. */
 export function monthTotals(ledger: Ledger, month: number) {
-  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && ledger.isMonthly(c))
+  const open = ledger.commitments.filter((c) => ledger.isOpen(c) && ledger.isMonthly(c) && startOfMonth(c.startDate) <= startOfMonth(month))
   const due = open.filter((c) => !ledger.isPaid(c, month))
   const toPay = due.filter((c) => !isIncomeKind(c.kind))
   const toCollect = due.filter((c) => isIncomeKind(c.kind))
@@ -45,10 +46,31 @@ export function monthTotals(ledger: Ledger, month: number) {
   const cardLimit = ledger.creditCards.reduce((s, a) => s + a.creditLimit, 0)
   const active = ledger.commitments.filter((c) => ledger.isOpen(c))
   const owedToMe = active.filter((c) => isIncomeKind(c.kind)).reduce((s, c) => s + ledger.outstanding(c), 0)
-  const iOwe = active.filter((c) => c.kind === 'iOwe' || c.kind === 'installments').reduce((s, c) => s + ledger.outstanding(c), 0)
+  const iOwe = active.filter((c) => (c.kind === 'iOwe' || c.kind === 'installments') && !ledger.isReimbursed(c)).reduce((s, c) => s + ledger.outstanding(c), 0)
+  const realized = ledger.movements.filter((m) => sameMonth(m.date, month)).reduce((s, m) => {
+    const amount = ledger.personalAmount(m)
+    return s + (m.kind === 'income' ? amount : -amount)
+  }, 0)
+  // Las compras vinculadas a reembolsos pertenecen a terceros. En tarjetas se descuentan
+  // únicamente del saldo bancario de la tarjeta asociada.
+  const cardPersonalDebt = ledger.creditCards.reduce((sum, card) => {
+    const thirdParty = active.filter((c) => ledger.card(c)?.id === card.id && ledger.isReimbursed(c))
+      .reduce((s, c) => s + ledger.outstanding(c), 0)
+    return sum + Math.max(0, ledger.debt(card) - thirdParty)
+  }, 0)
+  const otherPersonalDebt = active.filter((c) => (c.kind === 'iOwe' || c.kind === 'installments') &&
+    !ledger.card(c) && !ledger.isReimbursed(c)).reduce((s, c) => s + ledger.outstanding(c), 0)
+  const personalPay = toPay.filter((c) => !ledger.isReimbursed(c))
+  const personalCollect = toCollect.filter((c) => {
+    const pair = ledger.paired(c)
+    return !pair || !ledger.isReimbursed(pair)
+  })
   return {
     toPay, toCollect, toPayTotal: sum(toPay), toCollectTotal: sum(toCollect),
     cash, cardDebt, cardLimit, owedToMe, iOwe,
-    endOfMonth: cash + sum(toCollect) - sum(toPay),
+    personalDebt: cardPersonalDebt + otherPersonalDebt,
+    personalPayTotal: sum(personalPay),
+    personalCollectTotal: sum(personalCollect),
+    endOfMonth: realized + sum(personalCollect) - sum(personalPay),
   }
 }

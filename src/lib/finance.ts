@@ -260,6 +260,24 @@ export class Ledger {
 
   isFinanced = (m: Movement) => !!m.financedCommitmentId
 
+  /** Una compra cubierta por un tercero tiene un reembolso vinculado. */
+  isReimbursed = (c: Commitment) => !isIncomeKind(c.kind) && !!(c.reimbursedBy || this.paired(c))
+
+  /** Parte del movimiento que corresponde a tu utilidad. Los cruces y reembolsos no son ingresos propios. */
+  personalAmount(m: Movement): number {
+    if (m.kind === 'transfer' || (m.paidBy && !m.accountId)) return 0
+    if (this.isFinanced(m)) return 0
+    const excluded = m.allocations.reduce((sum, a) => {
+      const c = this.commitment(a.commitmentId)
+      if (!c) return sum
+      const linked = this.paired(c)
+      const thirdParty = isIncomeKind(c.kind) ? !!linked && this.isReimbursed(linked) : this.isReimbursed(c)
+      return sum + (thirdParty ? a.amount : 0)
+    }, 0)
+    const personal = Math.max(0, m.amount - excluded)
+    return personal + (m.amount > 0 ? m.gmf * personal / m.amount : 0)
+  }
+
   title(m: Movement): string {
     if (m.note) return m.note
     const names = m.allocations.map((a) => this.commitment(a.commitmentId)?.name).filter(Boolean)

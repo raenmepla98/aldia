@@ -59,7 +59,7 @@ export function Shell() {
         </nav>
         <div className="sidebar-actions">
           <button className="btn accent block" onClick={() => sheets.openMovement()}><Plus /> Nuevo movimiento</button>
-          <button className="btn block sidebar-ghost" onClick={() => sheets.openPaste()}><ClipboardPaste /> Pegar mensaje</button>
+          <button className="btn block sidebar-ghost" onClick={() => sheets.openPaste()}><ClipboardPaste /> Registrar</button>
         </div>
         <div className="sidebar-user">
           <span className="avatar">{initials}</span>
@@ -78,7 +78,7 @@ export function Shell() {
         <header className="mobile-top">
           <button className="icon-btn" aria-label="Abrir menú" onClick={() => setDrawer(true)}><Menu /></button>
           <strong style={{ display: 'flex', alignItems: 'center', gap: '.5rem' }}><LogoMark size={28} /> AlDía</strong>
-          <button className="icon-btn" aria-label="Pegar mensaje" onClick={() => sheets.openPaste()}><ClipboardPaste /></button>
+          <button className="icon-btn" aria-label="Registrar" onClick={() => sheets.openPaste()}><ClipboardPaste /></button>
         </header>
         <main className="main">
           {/* Solo animación de entrada: esperar la salida de la página anterior podía dejar la vista en blanco. */}

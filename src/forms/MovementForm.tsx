@@ -57,7 +57,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
   const [financeIt, setFinanceIt] = useState(true)
   const [financeInstallments, setFinanceInstallments] = useState(1)
   const [financeValue, setFinanceValue] = useState<number | null>(null)
-  const [financeDueDay, setFinanceDueDay] = useState(0)
+  const [selectedFirstPayment, setFirstPayment] = useState<number | null>(null)
   const [financeReimburse, setFinanceReimburse] = useState(false)
   const [financeReimbursedBy, setFinanceReimbursedBy] = useState('')
   // Pago de tarjeta (extracto)
@@ -70,6 +70,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
 
   // MARK: Derivados
 
+  const firstPayment = selectedFirstPayment ?? addMonths(date, 1)
   const account = accountChoice !== 'none' && accountChoice !== 'other' ? ledger.account(accountChoice) : undefined
   const usesAllocations = kind === 'payment' || kind === 'income'
   const allocationTotal = drafts.reduce((s, d) => s + (d.amount ?? 0), 0)
@@ -197,8 +198,8 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
           person: account ? (account.bank || account.name) : '',
           totalAmount: m.amount,
           totalInstallments: financeInstallments,
-          startDate: addMonths(date, 1),
-          dueDay: financeDueDay,
+          startDate: firstPayment,
+          dueDay: new Date(firstPayment).getDate(),
           creditAccountId: account?.id ?? null,
           categoryId,
           notes: m.rawText,
@@ -266,7 +267,7 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
           ) : (
             <MoneyInput big value={amount} onChange={setAmount} autoFocus={!base && !commitment} />
           )}
-          <input className="control" placeholder={kind === 'payment' ? 'Nota (opcional)' : '¿De qué es?'} value={note} onChange={(e) => setNote(e.target.value)} />
+          <input className="control" placeholder="Describe el movimiento que realizaste" value={note} onChange={(e) => setNote(e.target.value)} />
           <label className="field">
             <span>Fecha</span>
             <input className="control" type="date" max={toInputDate(Date.now())} value={toInputDate(date)}
@@ -428,11 +429,9 @@ export function MovementForm({ open = true, movement, commitment, preset, onClos
                 <div className="field-row"><span>Cuotas</span><Stepper value={financeInstallments} min={1} max={72} onChange={setFinanceInstallments} /></div>
                 <label className="field"><span>Valor de la cuota</span><MoneyInput value={financeValue} onChange={setFinanceValue} /></label>
                 <label className="field">
-                  <span>Día de pago</span>
-                  <select className="control" value={financeDueDay} onChange={(e) => setFinanceDueDay(Number(e.target.value))}>
-                    <option value={0}>Sin día fijo</option>
-                    {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>Día {i + 1}</option>)}
-                  </select>
+                  <span>Fecha del primer pago</span>
+                  <input className="control" type="date" value={toInputDate(firstPayment)}
+                    onChange={(e) => e.target.value && setFirstPayment(pickDate(e.target.value, firstPayment, {}))} />
                 </label>
                 <ToggleRow label="Me la paga otra persona" on={financeReimburse} onChange={setFinanceReimburse} />
                 {financeReimburse && <input className="control" placeholder="¿Quién? (ej. Mamá)" value={financeReimbursedBy} onChange={(e) => setFinanceReimbursedBy(e.target.value)} />}

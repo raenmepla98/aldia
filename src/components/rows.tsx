@@ -35,7 +35,7 @@ export function MovementRow({ m, ledger, onClick }: { m: Movement; ledger: Ledge
         <div className="sub">{parts.join(' · ') || ' '}</div>
       </span>
       <span className="end">
-        <div className="amount" style={{ color: m.kind === 'income' ? 'var(--green)' : undefined }}>
+        <div className="amount" style={{ color: m.kind === 'income' ? 'var(--green)' : m.kind === 'transfer' ? undefined : 'var(--red)' }}>
           {m.kind === 'income' ? '+' : '−'}{money(m.amount)}
         </div>
         {m.gmf > 0 && <div className="hint">4x1000 {money(m.gmf)}</div>}

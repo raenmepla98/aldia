@@ -74,7 +74,7 @@ export function MovementsPage() {
           <span>{month === null ? 'Todos los meses' : monthTitle(month)}</span>
           <button className="icon-btn" aria-label="Mes siguiente" onClick={() => setMonth((m) => addMonths(m ?? startOfMonth(Date.now()), 1))}><ChevronRight /></button>
         </div>
-        <button className="btn hide-mobile" onClick={() => sheets.openPaste()}><ClipboardPaste /> Pegar mensaje</button>
+        <button className="btn hide-mobile" onClick={() => sheets.openPaste()}><ClipboardPaste /> Registrar</button>
         <button className="btn primary hide-mobile" onClick={() => sheets.openMovement()}><Plus /> Nuevo</button>
       </PageHead>
 

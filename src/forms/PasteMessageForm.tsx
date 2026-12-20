@@ -46,15 +46,19 @@ export function PasteMessageForm({ open = true, onClose }: { open?: boolean; onC
   }
 
   return (
-    <Sheet open={open} title="Pegar mensaje del banco" onClose={onClose} footer={
+    <Sheet open={open} title="Registrar movimiento" onClose={onClose} footer={
       <>
+        <button className="btn" disabled={!text.trim() || saving} onClick={() => {
+          sheets.openMovement({ preset: { note: text.trim() } })
+          onClose()
+        }}>Completar manualmente</button>
         <button className="btn" disabled={!parsed?.amount || saving} onClick={() => register(true)}>Registrar y revisar</button>
         <button className="btn primary" disabled={!parsed?.amount || saving} onClick={() => register(false)}>{saving ? <Spinner /> : 'Registrar'}</button>
       </>
     }>
       <div className="form">
         <div className="form-section">
-          <textarea className="control" rows={5} autoFocus={canAutoFocus()} placeholder="Ej: Bancolombia: Compraste $45.900 en EXITO con tu T.Deb *1234…" value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea className="control" rows={5} autoFocus={canAutoFocus()} placeholder="Describe el movimiento que realizaste o pega el mensaje del banco" value={text} onChange={(e) => setText(e.target.value)} />
           <button className="btn" onClick={paste}><ClipboardPaste /> Pegar del portapapeles</button>
         </div>
         {parsed && (

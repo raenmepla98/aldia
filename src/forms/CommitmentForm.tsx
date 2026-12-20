@@ -3,7 +3,7 @@ import { Clock, Link2, PlusCircle, Trash2 } from 'lucide-react'
 import type { Commitment, CommitmentKind, Movement } from '../lib/types'
 import { commitmentKindLabel, isDebtKind, isIncomeKind, personPrompt } from '../lib/types'
 import { deleteCommitmentOps, emptyOps, historyMovement, newCommitment, removePayment, syncReimbursement, type Ops } from '../lib/finance'
-import { addMonths, dateInMonth, money, pickDate, round, shortDate, startOfMonth, toInputDate } from '../lib/money'
+import { addMonths, dateInMonth, money, pickDate, round, shortDate, toInputDate } from '../lib/money'
 import { useData } from '../data/data'
 import { useSheets } from '../components/sheets'
 import { MoneyInput, Sheet, Spinner, Stepper, ToggleRow, useToast } from '../components/ui'
@@ -42,12 +42,10 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
   const [hasInstallments, setHasInstallments] = useState(init.totalInstallments > 0)
   const [totalInstallments, setTotalInstallments] = useState(Math.max(1, init.totalInstallments || 12))
   const [totalAmount, setTotalAmount] = useState<number | null>(init.totalAmount || null)
-  // Fecha límite de pago: el próximo vencimiento. Se repite el mismo día cada mes.
+  // La fecha inicial conserva el primer vencimiento del compromiso.
   const [dueDate, setDueDate] = useState(() => {
-    if (!commitment) return init.startDate
     const day = init.dueDay > 0 ? init.dueDay : new Date(init.startDate).getDate()
-    const month = startOfMonth(Date.now())
-    return dateInMonth(ledger.isPaid(init, month) ? addMonths(month, 1) : month, day)
+    return dateInMonth(init.startDate, day)
   })
   const [accountId, setAccountId] = useState(init.accountId)
   const [categoryId, setCategoryId] = useState(init.categoryId)
@@ -85,7 +83,7 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         amount: amount ?? 0,
         totalInstallments: usesInstallments ? totalInstallments : 0,
         totalAmount: usesTotal ? (totalAmount ?? 0) : 0,
-        startDate: current ? current.startDate : (paidDates[0] ?? dueDate),
+        startDate: current ? dueDate : (paidDates[0] ?? dueDate),
         dueDay,
         accountId,
         categoryId,
@@ -196,10 +194,9 @@ export function CommitmentForm({ open = true, commitment, preset, fromPurchase, 
         <div className="form-section">
           <h3>¿Cuándo se paga?</h3>
           <label className="field">
-            <span>Próxima fecha límite de pago</span>
-            {/* No puede ser antes de hoy. */}
-            <input className="control" type="date" min={toInputDate(Date.now())} value={toInputDate(dueDate)}
-              onChange={(e) => e.target.value && setDueDate(pickDate(e.target.value, dueDate, { min: Date.now() }))} />
+            <span>Fecha del primer pago</span>
+            <input className="control" type="date" value={toInputDate(dueDate)}
+              onChange={(e) => e.target.value && setDueDate(pickDate(e.target.value, dueDate, {}))} />
           </label>
           <p className="form-note">
             Se paga el día {dueDay} de cada mes{dueDay > 28 ? ' (en meses más cortos, el último día)' : ''}. Cada pago cuenta para la fecha límite más cercana: si pagas unos días antes o después, ese mes queda al día.
